@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>Login — JIS Campus</title>
+
+    <link
+        rel="stylesheet"
+        href="../style.css"
+    >
+
+    <link
+        rel="stylesheet"
+        href="auth.css"
+    >
+
+</head>
+
+
+<body class="auth-page">
+
+
+    <!-- =========================================
+         BACKGROUND
+    ========================================== -->
+
+    <div class="auth-background"></div>
+
+    <div class="auth-overlay"></div>
+
+
+    <!-- =========================================
+         BACK TO HOME
+    ========================================== -->
+
+    <a
+        href="../index.html"
+        class="back-home"
+    >
+        ← Back to JIS Campus
+    </a>
+
+
+    <!-- =========================================
+         LOGIN CONTAINER
+    ========================================== -->
+
+    <main class="auth-container">
+
+
+        <!-- LEFT SIDE -->
+
+        <section class="auth-visual">
+
+            <div class="auth-visual-content">
+
+                <p class="auth-label">
+                    JIS CAMPUS COMMUNITY
+                </p>
+
+                <h1>
+                    Your campus.
+                    <br>
+                    <span>Your community.</span>
+                </h1>
+
+                <p>
+                    Connect with your campus,
+                    discover events and become
+                    part of the community.
+                </p>
+
+            </div>
+
+        </section>
+
+
+
+        <!-- RIGHT SIDE -->
+
+        <section class="auth-form-section">
+
+            <div class="auth-form-container">
+
+
+                <!-- LOGO -->
+
+                <a
+                    href="../index.html"
+                    class="auth-logo"
+                >
+                    JIS<span>Campus</span>
+                </a>
+
+
+                <!-- HEADING -->
+
+                <div class="auth-heading">
+
+                    <p>
+                        WELCOME BACK
+                    </p>
+
+                    <h2>
+                        Sign in.
+                    </h2>
+
+                    <span>
+                        Access your campus community.
+                    </span>
+
+                </div>
+
+
+                <!-- LOGIN FORM -->
+
+                <form
+                    id="loginForm"
+                    class="auth-form"
+                >
+
+
+                    <!-- EMAIL -->
+
+                    <div class="form-group">
+
+                        <label for="email">
+                            College Email
+                        </label>
+
+                        <input
+                            type="email"
+                            id="email"
+                            name="email"
+                            placeholder="you@college.edu"
+                            autocomplete="email"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- PASSWORD -->
+
+                    <div class="form-group">
+
+                        <div class="password-label">
+
+                            <label for="password">
+                                Password
+                            </label>
+
+                            <a href="#">
+                                Forgot password?
+                            </a>
+
+                        </div>
+
+
+                        <div class="password-wrapper">
+
+                            <input
+                                type="password"
+                                id="password"
+                                name="password"
+                                placeholder="Enter your password"
+                                autocomplete="current-password"
+                                required
+                            >
+
+                            <button
+                                type="button"
+                                id="togglePassword"
+                                class="password-toggle"
+                            >
+                                Show
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- REMEMBER -->
+
+                    <div class="remember-row">
+
+                        <label>
+
+                            <input
+                                type="checkbox"
+                                id="remember"
+                            >
+
+                            <span>
+                                Remember me
+                            </span>
+
+                        </label>
+
+                    </div>
+
+
+                    <!-- LOGIN -->
+
+                    <button
+                        type="submit"
+                        class="auth-submit"
+                    >
+                        Sign In
+                    </button>
+
+
+                </form>
+
+
+                <!-- SIGN UP -->
+
+                <div class="auth-switch">
+
+                    <span>
+                        Don't have an account?
+                    </span>
+
+                    <a href="signup.html">
+                        Create one
+                    </a>
+
+                </div>
+
+
+                <!-- SECURITY NOTE -->
+
+                <p class="auth-note">
+
+                    🔒 Only verified campus members
+                    can access JIS Campus.
+
+                </p>
+
+
+            </div>
+
+        </section>
+
+
+    </main>
+
+
+    <script src="auth.js"></script>
+
+</body>
+
+</html>

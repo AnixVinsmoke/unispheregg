@@ -1,0 +1,871 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>UniSphere — Campus Feed</title>
+
+    <link
+        rel="stylesheet"
+        href="campus.css"
+    >
+
+</head>
+
+
+<body>
+
+
+    <!-- =====================================================
+         NAVBAR
+    ====================================================== -->
+
+    <header class="campus-navbar">
+
+        <a
+            href="campus.html"
+            class="campus-logo"
+        >
+            Uni<span>Sphere</span>
+        </a>
+
+
+        <nav class="campus-nav">
+
+            <a
+                href="campus.html"
+                class="active"
+            >
+                Home
+            </a>
+
+            <a href="#events">
+                Events
+            </a>
+
+            <a href="#clubs">
+                Clubs
+            </a>
+
+            <a href="#lost-found">
+                Lost &amp; Found
+            </a>
+
+        </nav>
+
+
+        <div class="campus-nav-right">
+
+    <button class="icon-button notification-button" id="notificationButton" title="Notifications">
+    🔔
+    <span id="notificationBadge" class="notification-badge" hidden>0</span>
+</button>
+    <span
+        id="notificationBadge"
+        class="notification-badge"
+        hidden
+    >
+        0
+    </span>
+</button>
+
+            <button
+                class="profile-button"
+                id="profileButton"
+            >
+                <span id="navProfileName">
+                    Student
+                </span>
+            </button>
+
+        </div>
+
+    </header>
+
+
+    <!-- =====================================================
+         BACK TO MAIN HOMEPAGE
+    ====================================================== -->
+
+    <a
+        href="index.html"
+        class="campus-back-home"
+    >
+        ← Back to Home
+    </a>
+
+
+    <!-- =====================================================
+         MAIN CAMPUS CONTENT
+    ====================================================== -->
+
+    <main class="campus-container">
+
+
+        <!-- =================================================
+             LEFT SIDEBAR
+        ================================================== -->
+
+        <aside class="campus-sidebar">
+
+
+            <!-- PROFILE CARD -->
+<div class="profile-avatar">
+    <img id="sidebarProfilePicture" alt="Profile picture" hidden>
+    <span id="profileInitial">S</span>
+</div>
+
+                <h3 id="sidebarName">
+                    Student
+                </h3>
+
+
+                <p id="sidebarDepartment">
+                    Department
+                </p>
+
+
+                <a
+                    href="#profile"
+                    class="sidebar-profile-link"
+                >
+                    View Profile
+                </a>
+
+            </div>
+<button
+    type="button"
+    id="completeProfileButton"
+    class="sidebar-profile-link"
+>
+    Complete Profile
+</button>
+
+            <!-- QUICK NAVIGATION -->
+
+            <div class="sidebar-section">
+
+                <p class="sidebar-heading">
+                    CAMPUS
+                </p>
+
+
+                <a
+                    href="campus.html"
+                    class="sidebar-link active"
+                >
+                    🏠
+                    <span>Campus Feed</span>
+                </a>
+
+
+                <a
+                    href="#events"
+                    class="sidebar-link"
+                >
+                    📅
+                    <span>Events</span>
+                </a>
+
+
+                <a
+                    href="#clubs"
+                    class="sidebar-link"
+                >
+                    👥
+                    <span>Clubs</span>
+                </a>
+
+
+                <a
+                    href="#lost-found"
+                    class="sidebar-link"
+                >
+                    🔎
+                    <span>Lost &amp; Found</span>
+                </a>
+
+
+                <a
+                    href="#notifications"
+                    class="sidebar-link"
+                >
+                    🔔
+                    <span>Notifications</span>
+                </a>
+
+            </div>
+
+
+            <!-- ACCOUNT -->
+
+            <div class="sidebar-section">
+
+                <p class="sidebar-heading">
+                    ACCOUNT
+                </p>
+
+
+                <a
+                    href="#profile"
+                    class="sidebar-link"
+                >
+                    👤
+                    <span>My Profile</span>
+                </a>
+
+
+                <button
+                    class="sidebar-link logout-button"
+                    id="logoutButton"
+                >
+                    🚪
+                    <span>Logout</span>
+                </button>
+
+            </div>
+
+
+        </aside>
+
+
+
+        <!-- =================================================
+             FEED
+        ================================================== -->
+
+        <section class="campus-feed">
+
+
+            <!-- PAGE HEADER -->
+
+            <div class="feed-header">
+
+                <div>
+
+                    <p class="feed-eyebrow">
+                        UNISPHERE
+                    </p>
+
+                    <h1>
+                        Campus Feed
+                    </h1>
+
+                    <p>
+                        What's happening around your campus?
+                    </p>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =================================================
+                 CREATE POST
+            ================================================== -->
+
+            <div class="create-post-card">
+
+                <div class="create-post-top">
+
+                    <div class="profile-avatar small">
+
+                        <span id="createPostInitial">
+                            S
+                        </span>
+
+                    </div>
+
+
+                    <button
+                        class="create-post-input"
+                        id="openPostButton"
+                    >
+                        What's happening on campus?
+                    </button>
+
+                </div>
+                <div class="create-post-actions">
+    <button type="button" id="photoPostButton">📷 Photo</button>
+    <button type="button" id="eventPostButton">📅 Event</button>
+    <button type="button" id="announcementPostButton">📢 Announcement</button>
+</div>
+            </div>
+
+
+
+            <!-- =================================================
+                 POST CREATION MODAL
+            ================================================== -->
+
+            <div
+                class="modal"
+                id="postModal"
+            >
+
+                <div class="modal-content">
+
+                    <button
+                        class="modal-close"
+                        id="closePostButton"
+                    >
+                        ×
+                    </button>
+
+
+                    <p class="modal-eyebrow">
+                        CREATE POST
+                    </p>
+
+
+                    <h2>
+                        Share with your campus
+                    </h2>
+
+
+                    <textarea
+                        id="postContent"
+                        placeholder="What's on your mind?"
+                        maxlength="1000"
+                    ></textarea>
+<div class="post-image-upload">
+    <label for="postImageInput">
+        📷 Choose a photo
+    </label>
+    <input
+        type="file"
+        id="postImageInput"
+        accept="image/png, image/jpeg, image/webp"
+    >
+    <span id="selectedImageName">No image selected</span>
+    <img id="postImagePreview" alt="Image preview"
+         style="display: none; max-width: 100%; margin-top: 12px;">
+</div>
+
+                    <div class="modal-footer">
+
+                        <span id="characterCount">
+                            0 / 1000
+                        </span>
+
+
+                        <button
+                            class="post-submit"
+                            id="postSubmitButton"
+                        >
+                            Post
+                        </button>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =================================================
+                 FEED POSTS
+            ================================================== -->
+
+            <div
+                class="posts-container"
+                id="postsContainer"
+            >
+
+
+                <!-- SAMPLE POST -->
+
+                <article class="post-card">
+
+                    <div class="post-header">
+
+                        <div class="post-avatar">
+                            A
+                        </div>
+
+
+                        <div class="post-author">
+
+                            <strong>
+                                Anirban Dutta
+                            </strong>
+
+                            <span>
+                                BCA • 3rd Year • 2h ago
+                            </span>
+
+                        </div>
+
+
+                        <button class="post-menu">
+                            ⋯
+                        </button>
+
+                    </div>
+
+
+                    <div class="post-body">
+
+                        <p>
+                            Welcome to JIS Campus! 🎉
+                            This is where students can
+                            share updates, achievements,
+                            events and everything happening
+                            around campus.
+                        </p>
+
+                    </div>
+
+
+                    <div class="post-stats">
+
+                        <span>
+                            ❤️ 12
+                        </span>
+
+                        <span>
+                            4 comments
+                        </span>
+
+                    </div>
+
+
+                    <div class="post-actions">
+
+                        <button>
+                            ❤️ Like
+                        </button>
+
+                        <button>
+                            💬 Comment
+                        </button>
+
+                        <button>
+                            ↗ Share
+                        </button>
+
+                    </div>
+
+                </article>
+
+
+                <!-- EMPTY STATE -->
+
+                <div
+                    class="feed-empty"
+                    id="feedEmpty"
+                    style="display: none;"
+                >
+
+                    <div>
+                        🏫
+                    </div>
+
+                    <h3>
+                        Your campus is quiet.
+                    </h3>
+
+                    <p>
+                        Be the first to share something
+                        with your campus community.
+                    </p>
+
+                </div>
+
+
+            </div>
+
+
+        </section>
+
+
+
+        <!-- =================================================
+             RIGHT SIDEBAR
+        ================================================== -->
+
+        <aside class="campus-right-sidebar">
+
+
+            <!-- UPCOMING EVENTS -->
+
+            <div class="right-card">
+
+                <div class="right-card-header">
+
+                    <h3>
+                        Upcoming Events
+                    </h3>
+
+                    <a href="#events">
+                        View all
+                    </a>
+
+                </div>
+
+
+                <div class="event-mini">
+
+                    <div class="event-date">
+
+                        <strong>
+                            18
+                        </strong>
+
+                        <span>
+                            SEP
+                        </span>
+
+                    </div>
+
+
+                    <div>
+
+                        <strong>
+                            Campus Fest
+                        </strong>
+
+                        <p>
+                            Main Auditorium
+                        </p>
+
+                    </div>
+
+                </div>
+
+
+                <div class="event-mini">
+
+                    <div class="event-date">
+
+                        <strong>
+                            22
+                        </strong>
+
+                        <span>
+                            SEP
+                        </span>
+
+                    </div>
+
+
+                    <div>
+
+                        <strong>
+                            Tech Workshop
+                        </strong>
+
+                        <p>
+                            Computer Lab
+                        </p>
+
+                    </div>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- POPULAR CLUBS -->
+
+            <div class="right-card">
+
+                <div class="right-card-header">
+
+                    <h3>
+                        Popular Clubs
+                    </h3>
+
+                    <a href="#clubs">
+                        View all
+                    </a>
+
+                </div>
+
+
+                <a
+                    href="#clubs"
+                    class="club-mini"
+                >
+
+                    <div class="club-icon">
+                        💻
+                    </div>
+
+                    <div>
+
+                        <strong>
+                            Coding Club
+                        </strong>
+
+                        <p>
+                            124 members
+                        </p>
+
+                    </div>
+
+                </a>
+
+
+                <a
+                    href="#clubs"
+                    class="club-mini"
+                >
+
+                    <div class="club-icon">
+                        🎨
+                    </div>
+
+                    <div>
+
+                        <strong>
+                            Creative Club
+                        </strong>
+
+                        <p>
+                            87 members
+                        </p>
+
+                    </div>
+
+                </a>
+
+
+                <a
+                    href="#clubs"
+                    class="club-mini"
+                >
+
+                    <div class="club-icon">
+                        🎵
+                    </div>
+
+                    <div>
+
+                        <strong>
+                            Music Club
+                        </strong>
+
+                        <p>
+                            63 members
+                        </p>
+
+                    </div>
+
+                </a>
+
+            </div>
+
+         
+
+            <!-- CAMPUS NOTICE -->
+
+            <div class="right-card campus-notice">
+
+                <p class="notice-label">
+                    CAMPUS NOTICE
+                </p>
+
+                <h3>
+                    Stay connected.
+                </h3>
+
+                <p>
+                    Important campus announcements
+                    will appear here.
+                </p>
+
+            </div>
+
+
+        </aside>
+
+
+    </main>
+
+
+
+    <!-- =====================================================
+         JAVASCRIPT
+    ====================================================== -->
+
+
+<!-- =====================================================
+     MY PROFILE PAGE
+====================================================== -->
+
+<section class="my-profile-page" id="myProfilePage" style="display: none;">
+
+    <div class="my-profile-card">
+
+        <!-- PROFILE HEADER -->
+        <div class="my-profile-header">
+
+            <div class="my-profile-avatar" id="myProfileAvatar">
+                <span id="myProfileInitial">S</span>
+                <img id="myProfilePicture" alt="Profile picture" hidden>
+            </div>
+
+            <div class="my-profile-info">
+
+                <h1 id="myProfileName">Student</h1>
+
+                <p id="myProfileAcademic">
+                    Department • Course
+                </p>
+
+                <p id="myProfileSemester">
+                    Semester • Section
+                </p>
+
+                <p id="myProfileBio">
+                    No bio added yet.
+                </p>
+
+                <button
+                    type="button"
+                    id="editProfileButton"
+                    class="my-profile-edit-button"
+                >
+                    ✏️ Edit Profile
+                </button>
+
+            </div>
+
+        </div>
+
+
+        <!-- PROFILE STATS -->
+        <div class="my-profile-stats">
+
+            <div class="profile-stat">
+                <strong id="myProfilePostCount">0</strong>
+                <span>Posts</span>
+            </div>
+
+            <div class="profile-stat">
+                <strong id="myProfileLikeCount">0</strong>
+                <span>Likes</span>
+            </div>
+
+        </div>
+
+
+        <!-- MY POSTS -->
+        <div class="my-profile-posts">
+
+            <div class="my-profile-posts-header">
+                <h2>My Posts</h2>
+            </div>
+
+            <div id="myProfilePosts">
+                <p class="profile-loading">
+                    Loading your posts...
+                </p>
+            </div>
+
+        </div>
+
+    </div>
+
+</section>
+
+
+   <!-- COMPLETE PROFILE MODAL -->
+<div class="modal" id="profileModal">
+    <div class="modal-content">
+        <button
+            type="button"
+            class="modal-close"
+            id="closeProfileButton"
+        >×</button>
+
+        <p class="modal-eyebrow">YOUR PROFILE</p>
+        <h2>Complete your profile</h2>
+        <p>Fill in your details to help other students recognize you.</p>
+
+        <form id="completeProfileForm">
+
+            <!-- PROFILE PICTURE -->
+            <div class="profile-picture-upload">
+                <div id="profilePicturePreview" class="profile-picture-preview">
+                    <span id="profilePictureInitial">S</span>
+                </div>
+
+                <label for="profilePictureInput">
+                    Choose Profile Picture
+                </label>
+
+                <input
+                    type="file"
+                    id="profilePictureInput"
+                    accept="image/png, image/jpeg, image/webp"
+                >
+            </div>
+
+            <!-- PROFILE DETAILS -->
+            <label for="profileFullName">Full name</label>
+            <input
+                type="text"
+                id="profileFullName"
+                required
+            >
+
+            <label for="profileDepartment">Department</label>
+            <input
+                type="text"
+                id="profileDepartment"
+                required
+            >
+
+            <label for="profileCourse">Course</label>
+            <input
+                type="text"
+                id="profileCourse"
+                required
+            >
+
+            <label for="profileSemester">Semester</label>
+            <input
+                type="text"
+                id="profileSemester"
+                required
+            >
+
+            <label for="profileSection">Section</label>
+            <input
+                type="text"
+                id="profileSection"
+                required
+            >
+
+            <label for="profileBio">Bio (optional)</label>
+            <textarea
+                id="profileBio"
+                maxlength="300"
+                placeholder="Tell us a little about yourself..."
+            ></textarea>
+
+            <button type="submit" id="saveProfileButton">
+                Save Profile
+            </button>
+        </form>
+    </div>
+</div>
+
+
+    <script src="campus.js"></script>
+
+</body>
+
+</html>

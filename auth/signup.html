@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Create Account — JIS Campus</title>
+
+    <link rel="stylesheet" href="../style.css">
+    <link rel="stylesheet" href="auth.css">
+</head>
+
+<body class="auth-page">
+
+    <!-- BACKGROUND -->
+    <div class="auth-background"></div>
+    <div class="auth-overlay"></div>
+
+
+    <!-- BACK HOME -->
+    <a href="../index.html" class="back-home">
+        ← Back to Home
+    </a>
+
+
+    <!-- MAIN -->
+    <main class="auth-container">
+
+        <!-- LEFT SIDE -->
+        <section class="auth-visual">
+
+            <div class="auth-visual-content">
+
+                <span class="auth-label">
+                    JIS CAMPUS COMMUNITY
+                </span>
+
+                <h1>
+                    Your campus.<br>
+                    Your community.
+                </h1>
+
+                <p>
+                    Connect with students, discover campus events,
+                    join clubs and become part of your campus community.
+                </p>
+
+            </div>
+
+        </section>
+
+
+        <!-- RIGHT SIDE -->
+        <section class="auth-form-section">
+
+            <div class="auth-form-container">
+
+                <!-- LOGO -->
+                <div class="auth-logo">
+                    <a href="../index.html">
+                        JIS<span>Campus</span>
+                    </a>
+                </div>
+
+
+                <!-- HEADING -->
+                <div class="auth-header">
+
+                    <div class="auth-eyebrow">
+                        JOIN THE COMMUNITY
+                    </div>
+
+                    <h2 class="auth-heading">
+                        Create your account.
+                    </h2>
+
+                    <p class="auth-description">
+                        Use your college email to get started.
+                    </p>
+
+                </div>
+
+
+                <!-- SIGNUP FORM -->
+                <form class="auth-form" id="signupForm">
+
+                    <!-- EMAIL -->
+                    <div class="form-group">
+
+                        <label for="email">
+                            College Email
+                        </label>
+
+                        <input
+                            type="email"
+                            id="email"
+                            name="email"
+                            placeholder="yourname@jisuniversity.ac.in"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- STUDENT ID -->
+                    <div class="form-group">
+
+                        <label for="studentId">
+                            Student ID
+                        </label>
+
+                        <input
+                            type="text"
+                            id="studentId"
+                            name="studentId"
+                            placeholder="Enter your JISU ID"
+                            required
+                        >
+
+                    </div>
+
+
+                    <!-- PASSWORD -->
+                    <div class="form-group">
+
+                        <label for="password">
+                            Create Password
+                        </label>
+
+                        <div class="password-wrapper">
+
+                            <input
+                                type="password"
+                                id="password"
+                                name="password"
+                                placeholder="Create a strong password"
+                                required
+                                minlength="8"
+                            >
+
+                            <button
+                                type="button"
+                                class="password-toggle"
+                                id="passwordToggle"
+                            >
+                                Show
+                            </button>
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- CONFIRM PASSWORD -->
+                    <div class="form-group">
+
+                        <label for="confirmPassword">
+                            Confirm Password
+                        </label>
+
+                        <div class="password-wrapper">
+
+                            <input
+                                type="password"
+                                id="confirmPassword"
+                                name="confirmPassword"
+                                placeholder="Enter your password again"
+                                required
+                                minlength="8"
+                            >
+
+                        </div>
+
+                    </div>
+
+
+                    <!-- TERMS -->
+                    <div class="remember-me">
+
+                        <input
+                            type="checkbox"
+                            id="terms"
+                            required
+                        >
+
+                        <label for="terms">
+                            I agree to the JIS Campus community guidelines.
+                        </label>
+
+                    </div>
+
+
+                    <!-- BUTTON -->
+                    <button
+                        type="submit"
+                        class="auth-submit"
+                    >
+                        Continue
+                    </button>
+
+                </form>
+
+
+                <!-- LOGIN LINK -->
+                <div class="auth-switch">
+
+                    Already have an account?
+
+                    <a href="login.html">
+                        Sign in
+                    </a>
+
+                </div>
+
+
+                <!-- SECURITY -->
+                <div class="auth-note">
+
+                    Your account will be verified before you
+                    can access the campus community.
+
+                </div>
+
+            </div>
+
+        </section>
+
+    </main>
+
+
+    <script src="auth.js"></script>
+
+</body>
+
+</html>
