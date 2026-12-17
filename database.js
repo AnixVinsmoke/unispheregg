@@ -1,7 +1,19 @@
+const fs = require("fs");
 const path = require("path");
 const Database = require("better-sqlite3");
 
-const dbPath = process.env.DB_PATH || (process.env.VERCEL ? path.join("/tmp", "jiscampus.db") : path.join(__dirname, "jiscampus.db"));
+const bundledDbPath = path.join(__dirname, "jiscampus.db");
+const dbPath = process.env.DB_PATH || (process.env.VERCEL ? path.join("/tmp", "jiscampus.db") : bundledDbPath);
+if (
+    process.env.VERCEL &&
+    !process.env.DB_PATH &&
+    dbPath !== bundledDbPath &&
+    !fs.existsSync(dbPath) &&
+    fs.existsSync(bundledDbPath)
+) {
+    fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+    fs.copyFileSync(bundledDbPath, dbPath);
+}
 const db = new Database(dbPath);
 
 db.pragma("journal_mode = WAL");

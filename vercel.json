@@ -4,7 +4,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "{dist/**,assets/**,routes/**,database.js,server.js}"
+      "includeFiles": "{dist/**,assets/**,routes/**,database.js,server.js,jiscampus.db,uploads/**}"
     }
   },
   "rewrites": [

@@ -3,13 +3,10 @@ node_modules/
 .env.*
 !.env.example
 
-# Local database files
-*.db
+# SQLite WAL/SHM journal & temp test DBs (keep main jiscampus.db & uploads/)
 *.db-shm
 *.db-wal
-
-# User-uploaded media
-uploads/
+test-*.db
 
 npm-debug.log*
 yarn-debug.log*

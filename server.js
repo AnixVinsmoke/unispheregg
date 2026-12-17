@@ -11,7 +11,8 @@ const db = require("./database");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const UPLOADS_DIR = process.env.UPLOADS_DIR || (process.env.VERCEL ? path.join("/tmp", "uploads") : path.join(__dirname, "uploads"));
+const bundledUploadsDir = path.join(__dirname, "uploads");
+const UPLOADS_DIR = process.env.UPLOADS_DIR || (process.env.VERCEL ? path.join("/tmp", "uploads") : bundledUploadsDir);
 const MAIL_MODE = process.env.MAIL_MODE || "smtp";
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -847,8 +848,12 @@ app.get("/uploads/:folder/:filename", (req, res) => {
     if (!safeName || safeName !== filename || safeName.includes("..")) {
         return res.status(400).end();
     }
-    const filePath = path.join(UPLOADS_DIR, folder, safeName);
-    if (!fs.existsSync(filePath)) {
+    const primaryPath = path.join(UPLOADS_DIR, folder, safeName);
+    const bundledPath = path.join(bundledUploadsDir, folder, safeName);
+    const filePath = fs.existsSync(primaryPath)
+        ? primaryPath
+        : (process.env.VERCEL && !process.env.UPLOADS_DIR && fs.existsSync(bundledPath) ? bundledPath : null);
+    if (!filePath) {
         return res.status(404).end();
     }
     res.setHeader("X-Content-Type-Options", "nosniff");
