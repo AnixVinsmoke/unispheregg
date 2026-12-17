@@ -37,8 +37,14 @@ for (const dir of [profileUploadDir, postUploadDir, storyUploadDir, fileUploadDi
 app.locals.sentEmails = [];
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, limit: "256kb" }));
+app.use("/api", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    next();
+});
 
 /* =====================================================
    UTILITIES
@@ -77,7 +83,7 @@ function parseCookies(req) {
 function setCookie(res, name, value, { maxAgeSeconds = null, httpOnly = true } = {}) {
     const parts = [`${name}=${encodeURIComponent(value)}`, "Path=/", "SameSite=Lax"];
     if (httpOnly) parts.push("HttpOnly");
-    if (process.env.COOKIE_SECURE === "1") parts.push("Secure");
+    if (process.env.COOKIE_SECURE === "1" || process.env.VERCEL === "1") parts.push("Secure");
     if (maxAgeSeconds !== null) {
         parts.push(`Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`);
         if (maxAgeSeconds === 0) {
@@ -89,6 +95,81 @@ function setCookie(res, name, value, { maxAgeSeconds = null, httpOnly = true } =
 
 function clearCookie(res, name) {
     setCookie(res, name, "", { maxAgeSeconds: 0 });
+}
+
+function isStatelessFallbackEnabled() {
+    return process.env.VERCEL === "1" || process.env.STATELESS_AUTH === "1";
+}
+
+function getSigningSecret() {
+    if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
+    return crypto
+        .createHash("sha256")
+        .update(`unisphere:${process.env.VERCEL_PROJECT_ID || process.env.DB_PATH || "local-signing-v1"}`)
+        .digest("hex");
+}
+
+function signTokenPayload(payload) {
+    const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+    const sig = crypto.createHmac("sha256", getSigningSecret()).update(encoded).digest("base64url");
+    return `${encoded}.${sig}`;
+}
+
+function verifyTokenPayload(token) {
+    if (!token || typeof token !== "string") return null;
+    const dotIdx = token.indexOf(".");
+    if (dotIdx <= 0) return null;
+    const encoded = token.slice(0, dotIdx);
+    const sig = token.slice(dotIdx + 1);
+    if (!encoded || !sig) return null;
+    const expected = crypto.createHmac("sha256", getSigningSecret()).update(encoded).digest("base64url");
+    const sigBuf = Buffer.from(sig, "utf8");
+    const expBuf = Buffer.from(expected, "utf8");
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+        return null;
+    }
+    try {
+        const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
+        if (!parsed || typeof parsed !== "object") return null;
+        if (parsed.exp && Date.now() > Number(parsed.exp)) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function ensureStatelessUserInDb(snap) {
+    if (!snap || !snap.email) return null;
+    const existing = db.prepare("SELECT * FROM users WHERE lower(email) = ?").get(normalizeEmail(snap.email));
+    if (existing) {
+        if (existing.account_status !== snap.accountStatus && snap.accountStatus) {
+            db.prepare("UPDATE users SET account_status = ?, email_verified = ? WHERE id = ?")
+                .run(snap.accountStatus, snap.emailVerified ? 1 : existing.email_verified, existing.id);
+        }
+        return db.prepare("SELECT * FROM users WHERE id = ?").get(existing.id);
+    }
+    const placeholderHash = snap.passwordHash || "$2b$10$statelesssessionplaceholderhash000000000000000000";
+    db.prepare(`
+        INSERT OR IGNORE INTO users (
+            email, student_id, password_hash, email_verified, account_status, is_admin,
+            full_name, department, course, semester, section, bio
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+        normalizeEmail(snap.email),
+        snap.studentId || `UNIS-${crypto.randomInt(100000, 999999)}`,
+        placeholderHash,
+        snap.emailVerified ? 1 : 0,
+        snap.accountStatus || "approved",
+        snap.isAdmin ? 1 : 0,
+        snap.fullName || null,
+        snap.department || null,
+        snap.course || null,
+        snap.semester || null,
+        snap.section || null,
+        snap.bio || null
+    );
+    return db.prepare("SELECT * FROM users WHERE lower(email) = ?").get(normalizeEmail(snap.email));
 }
 
 function safeUnlink(filePath) {
@@ -274,7 +355,19 @@ function formatUser(user) {
 if (process.env.ADMIN_EMAIL) {
     try {
         const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
-        db.prepare("UPDATE users SET is_admin = 1 WHERE lower(email) = ?").run(adminEmail);
+        const existingAdmin = db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(adminEmail);
+        if (existingAdmin) {
+            db.prepare("UPDATE users SET is_admin = 1 WHERE id = ?").run(existingAdmin.id);
+        } else if (process.env.ADMIN_PASSWORD) {
+            const adminHash = bcrypt.hashSync(String(process.env.ADMIN_PASSWORD), 10);
+            db.prepare(`
+                INSERT INTO users (
+                    email, student_id, password_hash, email_verified, account_status, is_admin,
+                    full_name, department, course, semester, section
+                )
+                VALUES (?, ?, ?, 1, 'approved', 1, ?, 'Administration', 'Staff', '1', 'A')
+            `).run(adminEmail, "ADMIN-001", adminHash, process.env.ADMIN_NAME || "Campus Administrator");
+        }
     } catch (error) {
         console.error("Admin provisioning error:", error.message);
     }
@@ -435,11 +528,34 @@ function runSingleUpload(uploader, fieldName, limitLabel) {
    SESSION & ONBOARDING AUTH HELPERS
 ===================================================== */
 
-function createSession(userId, rememberMe = false) {
-    const token = crypto.randomBytes(32).toString("hex");
+function createSession(userOrId, rememberMe = false) {
+    const userRow = typeof userOrId === "object"
+        ? userOrId
+        : db.prepare("SELECT * FROM users WHERE id = ?").get(userOrId);
+    const userId = userRow.id;
+    const rawToken = crypto.randomBytes(32).toString("hex");
     const now = Date.now();
     const ttl = rememberMe ? REMEMBER_TTL_MS : SESSION_TTL_MS;
     const expiresAt = now + ttl;
+    const token = isStatelessFallbackEnabled()
+        ? signTokenPayload({
+            sid: rawToken,
+            uid: userId,
+            email: userRow.email,
+            studentId: userRow.student_id,
+            fullName: userRow.full_name,
+            department: userRow.department,
+            course: userRow.course,
+            semester: userRow.semester,
+            section: userRow.section,
+            bio: userRow.bio,
+            isAdmin: userRow.is_admin === 1,
+            emailVerified: userRow.email_verified === 1,
+            accountStatus: userRow.account_status,
+            rememberMe,
+            exp: expiresAt
+        })
+        : rawToken;
     db.prepare(`
         INSERT INTO sessions (token, user_id, remember_me, expires_at, created_at)
         VALUES (?, ?, ?, ?, ?)
@@ -452,7 +568,7 @@ function getSession(req) {
     const token = cookies.jis_session;
     if (!token) return null;
 
-    const row = db.prepare(`
+    let row = db.prepare(`
         SELECT
             s.token,
             s.user_id,
@@ -485,6 +601,26 @@ function getSession(req) {
         WHERE s.token = ?
     `).get(token);
 
+    if (!row && isStatelessFallbackEnabled()) {
+        const verified = verifyTokenPayload(token);
+        if (verified && verified.email) {
+            const hydratedUser = ensureStatelessUserInDb(verified);
+            if (hydratedUser) {
+                db.prepare(`
+                    INSERT OR IGNORE INTO sessions (token, user_id, remember_me, expires_at, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                `).run(token, hydratedUser.id, verified.rememberMe ? 1 : 0, verified.exp, Date.now());
+                row = {
+                    token,
+                    user_id: hydratedUser.id,
+                    remember_me: verified.rememberMe ? 1 : 0,
+                    expires_at: verified.exp,
+                    ...hydratedUser
+                };
+            }
+        }
+    }
+
     if (!row) return null;
 
     if (Date.now() > row.expires_at) {
@@ -514,9 +650,21 @@ function getSession(req) {
 }
 
 function createOnboardingGrant(userId) {
-    const token = crypto.randomBytes(32).toString("hex");
+    const userRow = db.prepare("SELECT id, email, student_id, email_verified, account_status FROM users WHERE id = ?").get(userId);
+    const rawToken = crypto.randomBytes(32).toString("hex");
     const now = Date.now();
     const expiresAt = now + ONBOARDING_TTL_MS;
+    const token = isStatelessFallbackEnabled() && userRow
+        ? signTokenPayload({
+            gid: rawToken,
+            uid: userRow.id,
+            email: userRow.email,
+            studentId: userRow.student_id,
+            emailVerified: userRow.email_verified === 1,
+            accountStatus: userRow.account_status,
+            exp: expiresAt
+        })
+        : rawToken;
     db.prepare("DELETE FROM onboarding_grants WHERE user_id = ?").run(userId);
     db.prepare(`
         INSERT INTO onboarding_grants (token, user_id, expires_at, created_at)
@@ -530,7 +678,7 @@ function getOnboardingGrant(req) {
     const token = cookies.jis_onboarding;
     if (!token) return null;
 
-    const row = db.prepare(`
+    let row = db.prepare(`
         SELECT
             g.token,
             g.user_id,
@@ -552,6 +700,27 @@ function getOnboardingGrant(req) {
         INNER JOIN users u ON u.id = g.user_id
         WHERE g.token = ?
     `).get(token);
+
+    if (!row && isStatelessFallbackEnabled()) {
+        const verified = verifyTokenPayload(token);
+        if (verified && verified.email) {
+            const hydratedUser = ensureStatelessUserInDb({
+                ...verified,
+                emailVerified: true,
+                accountStatus: verified.accountStatus || "pending"
+            });
+            if (hydratedUser) {
+                db.prepare("INSERT OR IGNORE INTO onboarding_grants (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+                    .run(token, hydratedUser.id, verified.exp, Date.now());
+                row = {
+                    token,
+                    user_id: hydratedUser.id,
+                    expires_at: verified.exp,
+                    ...hydratedUser
+                };
+            }
+        }
+    }
 
     if (!row) return null;
     if (Date.now() > row.expires_at || row.email_verified !== 1) {
@@ -824,6 +993,15 @@ app.post("/api/register", async (req, res) => {
             VALUES (?, ?, ?, 0, 'pending')
         `).run(email, studentId, passwordHash);
 
+        if (isStatelessFallbackEnabled()) {
+            setCookie(res, "jis_reg", signTokenPayload({
+                email,
+                studentId,
+                passwordHash,
+                exp: Date.now() + ONBOARDING_TTL_MS
+            }), { maxAgeSeconds: Math.floor(ONBOARDING_TTL_MS / 1000) });
+        }
+
         return res.status(201).json({
             success: true,
             message: "Account created successfully.",
@@ -844,7 +1022,17 @@ app.post("/api/send-otp", async (req, res) => {
         return res.status(400).json({ success: false, message: "Valid email is required." });
     }
 
-    const user = db.prepare("SELECT id, email_verified, account_status FROM users WHERE lower(email) = ?").get(email);
+    let user = db.prepare("SELECT id, email_verified, account_status FROM users WHERE lower(email) = ?").get(email);
+    if (!user && isStatelessFallbackEnabled()) {
+        const regSnap = verifyTokenPayload(parseCookies(req).jis_reg);
+        if (regSnap && normalizeEmail(regSnap.email) === email) {
+            user = ensureStatelessUserInDb({
+                ...regSnap,
+                emailVerified: false,
+                accountStatus: "pending"
+            });
+        }
+    }
     if (!user) {
         return res.status(404).json({ success: false, message: "No registration found for this email." });
     }
@@ -886,6 +1074,12 @@ app.post("/api/send-otp", async (req, res) => {
                 `If you did not request this code, you can ignore this email.`
         });
 
+        setCookie(res, "jis_otp", signTokenPayload({
+            email,
+            otpHash: sha256(`${email}:${otp}`),
+            exp: now + OTP_TTL_MS
+        }), { maxAgeSeconds: Math.floor(OTP_TTL_MS / 1000) });
+
         return res.json({
             success: true,
             message: "Verification code sent successfully.",
@@ -917,47 +1111,69 @@ app.post("/api/verify-otp", (req, res) => {
         });
     }
 
+    const cookies = parseCookies(req);
     const stored = otpStore.get(email);
-    if (!stored || !stored.otp) {
+    const cookieOtp = (!stored && isStatelessFallbackEnabled()) ? verifyTokenPayload(cookies.jis_otp) : null;
+
+    if (!stored && !cookieOtp) {
         return res.status(400).json({
             success: false,
             message: "Verification code not found or expired. Please request a new code."
         });
     }
 
-    if (Date.now() > stored.expiresAt) {
-        otpStore.delete(email);
-        return res.status(400).json({
-            success: false,
-            message: "Verification code has expired. Please request a new code."
-        });
-    }
+    if (stored) {
+        if (!stored.otp || Date.now() > stored.expiresAt) {
+            otpStore.delete(email);
+            return res.status(400).json({
+                success: false,
+                message: "Verification code has expired. Please request a new code."
+            });
+        }
 
-    if (stored.attempts >= OTP_MAX_ATTEMPTS) {
-        otpStore.delete(email);
-        return res.status(429).json({
-            success: false,
-            message: "Too many incorrect attempts. Please request a new verification code."
-        });
-    }
-
-    if (stored.otp !== otp) {
-        stored.attempts += 1;
-        const remaining = OTP_MAX_ATTEMPTS - stored.attempts;
-        if (remaining <= 0) {
+        if (stored.attempts >= OTP_MAX_ATTEMPTS) {
             otpStore.delete(email);
             return res.status(429).json({
                 success: false,
                 message: "Too many incorrect attempts. Please request a new verification code."
             });
         }
-        return res.status(400).json({
-            success: false,
-            message: `Incorrect verification code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-        });
+
+        if (stored.otp !== otp) {
+            stored.attempts += 1;
+            const remaining = OTP_MAX_ATTEMPTS - stored.attempts;
+            if (remaining <= 0) {
+                otpStore.delete(email);
+                return res.status(429).json({
+                    success: false,
+                    message: "Too many incorrect attempts. Please request a new verification code."
+                });
+            }
+            return res.status(400).json({
+                success: false,
+                message: `Incorrect verification code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
+            });
+        }
+    } else if (cookieOtp) {
+        if (normalizeEmail(cookieOtp.email) !== email || cookieOtp.otpHash !== sha256(`${email}:${otp}`)) {
+            return res.status(400).json({
+                success: false,
+                message: "Incorrect verification code."
+            });
+        }
     }
 
-    const user = db.prepare("SELECT id, account_status FROM users WHERE lower(email) = ?").get(email);
+    let user = db.prepare("SELECT id, account_status FROM users WHERE lower(email) = ?").get(email);
+    if (!user && isStatelessFallbackEnabled()) {
+        const regSnap = verifyTokenPayload(cookies.jis_reg);
+        if (regSnap && normalizeEmail(regSnap.email) === email) {
+            user = ensureStatelessUserInDb({
+                ...regSnap,
+                emailVerified: true,
+                accountStatus: "pending"
+            });
+        }
+    }
     if (!user) {
         otpStore.delete(email);
         return res.status(404).json({ success: false, message: "Account not found." });
@@ -971,6 +1187,8 @@ app.post("/api/verify-otp", (req, res) => {
     }
 
     otpStore.delete(email);
+    clearCookie(res, "jis_otp");
+    clearCookie(res, "jis_reg");
     db.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").run(user.id);
 
     // Issue short-lived onboarding grant bound ONLY to this verified user for profile setup
@@ -1084,7 +1302,7 @@ app.post("/api/login", async (req, res) => {
             });
         }
 
-        const session = createSession(user.id, rememberMe);
+        const session = createSession(user, rememberMe);
         clearCookie(res, "jis_onboarding");
         setCookie(res, "jis_session", session.token, {
             maxAgeSeconds: rememberMe ? session.ttlSeconds : null
@@ -1114,6 +1332,8 @@ app.post("/api/logout", (req, res) => {
     }
     clearCookie(res, "jis_session");
     clearCookie(res, "jis_onboarding");
+    clearCookie(res, "jis_otp");
+    clearCookie(res, "jis_reg");
     res.json({ success: true, message: "Signed out successfully." });
 });
 

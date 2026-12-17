@@ -849,3 +849,41 @@ test("11. WhatsApp-Community Clubs lifecycle & feed filters", async () => {
     assert.equal(studyFeed.status, 200);
     assert.ok(studyFeed.data.posts.every(p => p.post_type === "study"));
 });
+
+test("12. Vercel serverless auth: no-store cache headers & cross-container HMAC session/logout", async () => {
+    process.env.STATELESS_AUTH = "1";
+    try {
+        const rawLogin = await fetch(`${baseUrl}/api/login`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: "mina@jis.test", password: "NewPassword456!" })
+        });
+        assert.equal(rawLogin.status, 200);
+        assert.match(rawLogin.headers.get("cache-control") || "", /no-store/);
+        const cookieHdr = rawLogin.headers.get("set-cookie") || "";
+        const m = cookieHdr.match(/jis_session=([^;]+)/);
+        assert.ok(m);
+        const sessionCookie = `jis_session=${m[1]}`;
+
+        // Simulate hitting a fresh Vercel lambda container where the session row isn't in /tmp DB
+        db.prepare("DELETE FROM sessions").run();
+
+        const meRes = await fetch(`${baseUrl}/api/me`, {
+            headers: { Cookie: sessionCookie }
+        });
+        assert.equal(meRes.status, 200);
+        assert.match(meRes.headers.get("cache-control") || "", /no-store/);
+        const meJson = await meRes.json();
+        assert.equal(meJson.user.email, "mina@jis.test");
+
+        const logoutRes = await fetch(`${baseUrl}/api/logout`, {
+            method: "POST",
+            headers: { Cookie: sessionCookie }
+        });
+        assert.equal(logoutRes.status, 200);
+        assert.match(logoutRes.headers.get("cache-control") || "", /no-store/);
+        assert.match(logoutRes.headers.get("set-cookie") || "", /jis_session=;/);
+    } finally {
+        delete process.env.STATELESS_AUTH;
+    }
+});
