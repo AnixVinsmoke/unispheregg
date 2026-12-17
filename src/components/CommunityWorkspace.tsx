@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { motion } from "motion/react";
 import {
     Bell,
     BookmarkSimple,
@@ -33,12 +34,14 @@ import {
     parseEventLocalDate,
     prefersReducedMotion
 } from "../lib/api";
+import { MessageCircle } from "lucide-react";
 import type {
     BlockedUser,
     CampusEvent,
     CampusFile,
     Club,
     Conversation,
+    FeedFilter,
     Liker,
     LostFoundItem,
     MarketplaceListing,
@@ -56,7 +59,10 @@ import { LeftSidebar, type DashboardView } from "./dashboard/LeftSidebar";
 import { StoriesStrip } from "./dashboard/StoriesStrip";
 import { PostComposer } from "./dashboard/PostComposer";
 import { PostCard } from "./dashboard/PostCard";
-import { InnerRightColumn } from "./dashboard/InnerRightColumn";
+import { CampusPulseRail } from "./dashboard/CampusPulseRail";
+import { ExploreView } from "./dashboard/ExploreView";
+import { ClubsWorkspaceView } from "./dashboard/ClubsWorkspaceView";
+import { CommandPalette } from "./dashboard/CommandPalette";
 import { MessagingRail } from "./dashboard/MessagingRail";
 import { ChatWindow } from "./dashboard/ChatWindow";
 import { ProfileView, SettingsModal } from "./dashboard/ProfileView";
@@ -126,6 +132,16 @@ export function CommunityWorkspace() {
     const [discoverOpen, setDiscoverOpen] = useState(false);
     const [messagesDrawerOpen, setMessagesDrawerOpen] = useState(false);
     const [composerModalOpen, setComposerModalOpen] = useState(false);
+    const [cmdPaletteOpen, setCmdPaletteOpen] = useState(false);
+    const [feedFilter, setFeedFilter] = useState<FeedFilter>("recent");
+    const [selectedClubId, setSelectedClubId] = useState<number | null>(null);
+    const [sidebarCompact, setSidebarCompact] = useState<boolean>(() => {
+        try {
+            return localStorage.getItem("jis_campus_sidebar_compact") === "1";
+        } catch {
+            return false;
+        }
+    });
     const [likersModal, setLikersModal] = useState<{ open: boolean; likes: Liker[] }>({ open: false, likes: [] });
     const [eventModalOpen, setEventModalOpen] = useState(false);
     const [clubModalOpen, setClubModalOpen] = useState(false);
@@ -157,16 +173,40 @@ export function CommunityWorkspace() {
        LOADERS
     ================================================= */
 
-    const loadPosts = useCallback(async (reset = true) => {
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent) => {
+            if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+                e.preventDefault();
+                setCmdPaletteOpen(o => !o);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, []);
+
+    const toggleSidebarCompact = () => {
+        setSidebarCompact(prev => {
+            const next = !prev;
+            try {
+                localStorage.setItem("jis_campus_sidebar_compact", next ? "1" : "0");
+            } catch {}
+            return next;
+        });
+    };
+
+    const loadPosts = useCallback(async (reset = true, filterOverride?: FeedFilter) => {
         setPostsLoading(true);
+        const activeFilter = filterOverride ?? feedFilter;
         const offset = reset ? 0 : posts.length;
-        const res = await api<{ posts: Post[]; hasMore: boolean }>(`/api/posts?limit=20&offset=${offset}`);
+        const res = await api<{ posts: Post[]; hasMore: boolean }>(
+            `/api/posts?limit=20&offset=${offset}&filter=${encodeURIComponent(activeFilter)}`
+        );
         setPostsLoading(false);
         if (res.ok && res.data.success) {
             setPosts(prev => (reset ? res.data.posts : [...prev, ...res.data.posts]));
             setPostsHasMore(Boolean(res.data.hasMore));
         }
-    }, [posts.length]);
+    }, [posts.length, feedFilter]);
 
     const loadStories = useCallback(async () => {
         const res = await api<{ groups: StoryGroup[] }>("/api/stories");
@@ -315,6 +355,7 @@ export function CommunityWorkspace() {
             }
 
             if (nextView === "feed" && posts.length === 0) await loadPosts(true);
+            else if (nextView === "explore") await Promise.all([loadEvents(), loadClubs(), loadFriends()]);
             else if (nextView === "friends") await loadFriends();
             else if (nextView === "events") await loadEvents();
             else if (nextView === "videos") await loadMedia("videos");
@@ -378,6 +419,7 @@ export function CommunityWorkspace() {
                 loadFriends(),
                 loadConversations(),
                 loadEvents(),
+                loadClubs(),
                 loadNotifications()
             ]);
 
@@ -640,60 +682,98 @@ export function CommunityWorkspace() {
                 recentNotifications={notifications}
                 onNavigate={navigate}
                 onOpenMobileNav={() => setMobileNavOpen(true)}
-                onOpenMessagesDrawer={() => {
-                    if (window.innerWidth >= 1360) {
-                        navigate("messages");
-                    } else {
-                        setMessagesDrawerOpen(true);
-                    }
-                }}
+                onOpenMessagesDrawer={() => setMessagesDrawerOpen(true)}
+                onOpenCommandPalette={() => setCmdPaletteOpen(true)}
                 onOpenSettings={() => setSettingsOpen(true)}
                 onRespondRequest={handleRespondFriendRequest}
                 onMarkNotificationRead={handleMarkNotificationAndOpen}
                 onLogout={handleLogout}
             />
 
-            {/* RESPONSIVE 4-COLUMN DESKTOP SHELL (Reference Proportions: 220px | flex Feed | 256px | 276px) */}
-            <div className="max-w-[1600px] mx-auto jis-dashboard-grid min-h-[calc(100dvh-64px)]">
-                {/* COL 1 — LEFT WHITE RAIL (Compact icon rail on 1024-1279px, full 220px rail on >=1280px) */}
+            {/* RESPONSIVE 3-COLUMN + COLLAPSIBLE SIDEBAR APPLICATION SHELL */}
+            <div className={`jis-app-shell min-h-[calc(100dvh-64px)] ${sidebarCompact ? "jis-app-shell--compact" : ""}`}>
+                {/* COL 1 — COLLAPSIBLE LEFT APPLICATION SIDEBAR */}
                 <aside
                     aria-label="Campus navigation"
-                    className="hidden lg:block bg-surface border-r border-rule sticky top-[64px] h-[calc(100dvh-64px)]"
+                    className="hidden lg:block sticky top-[64px] h-[calc(100dvh-64px)] overflow-y-auto no-scrollbar"
                 >
-                    <div className="xl:hidden h-full">
-                        <LeftSidebar
-                            user={user}
-                            view={view}
-                            profileUserId={profileUserId}
-                            pendingRequests={incomingRequests.length}
-                            onNavigate={navigate}
-                            onOpenSettings={() => setSettingsOpen(true)}
-                            onLogout={handleLogout}
-                            compact
-                        />
-                    </div>
-                    <div className="hidden xl:block h-full">
-                        <LeftSidebar
-                            user={user}
-                            view={view}
-                            profileUserId={profileUserId}
-                            pendingRequests={incomingRequests.length}
-                            onNavigate={navigate}
-                            onOpenSettings={() => setSettingsOpen(true)}
-                            onLogout={handleLogout}
-                        />
-                    </div>
+                    <LeftSidebar
+                        user={user}
+                        view={view}
+                        profileUserId={profileUserId}
+                        pendingRequests={incomingRequests.length}
+                        unreadNotifications={unreadNotifications}
+                        unreadMessages={totalUnreadMessages}
+                        onNavigate={navigate}
+                        onOpenSettings={() => setSettingsOpen(true)}
+                        onLogout={handleLogout}
+                        compact={sidebarCompact}
+                        onToggleCompact={toggleSidebarCompact}
+                    />
                 </aside>
 
                 {/* COL 2 — MAIN CENTER FEED CANVAS */}
                 <main
                     id="campusMain"
                     tabIndex={-1}
-                    className="min-w-0 px-3.5 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 md:pb-12 flex flex-col gap-4 max-w-[660px] w-full mx-auto"
+                    className={`min-w-0 px-3.5 sm:px-5 lg:px-2 py-4 sm:py-5 pb-24 md:pb-12 flex flex-col gap-4 w-full mx-auto ${
+                        view === "messages" || view === "clubs" ? "max-w-[820px]" : "max-w-[680px]"
+                    }`}
                 >
-                    {/* FEED VIEW (NO INTRODUCTORY BANNER — FIRST POST VISIBLE ON LAPTOP!) */}
+                    {/* FEED VIEW */}
                     {view === "feed" && (
                         <>
+                            {/* Compact Feed Header & Filters */}
+                            <div className="flex flex-wrap items-center justify-between gap-3 px-0.5">
+                                <div className="flex items-center gap-2.5">
+                                    <h1 className="font-display text-2xl font-bold tracking-[-0.03em] text-[var(--ink-primary)] m-0">
+                                        Campus Feed
+                                    </h1>
+                                    <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--college-lime)] text-[var(--college-lime-ink)] font-mono text-[10px] font-semibold uppercase tracking-[0.06em]">
+                                        <span className="w-1.5 h-1.5 rounded-full bg-[var(--college-lime-ink)] animate-pulse" />
+                                        Live
+                                    </span>
+                                </div>
+                                <div className="flex items-center gap-1 p-1 rounded-full bg-[var(--bg-subtle)] border border-[var(--border-subtle)] overflow-x-auto no-scrollbar" role="tablist" aria-label="Feed filters">
+                                    {(
+                                        [
+                                            { id: "recent", label: "Recent" },
+                                            { id: "following", label: "Following" },
+                                            { id: "announcements", label: "Announcements" },
+                                            { id: "study", label: "Case Studies" }
+                                        ] as const
+                                    ).map(tab => {
+                                        const active = feedFilter === tab.id;
+                                        return (
+                                            <button
+                                                key={tab.id}
+                                                type="button"
+                                                role="tab"
+                                                aria-selected={active}
+                                                onClick={() => {
+                                                    setFeedFilter(tab.id);
+                                                    loadPosts(true, tab.id);
+                                                }}
+                                                className={`relative px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 transition-colors cursor-pointer ${
+                                                    active
+                                                        ? "text-white"
+                                                        : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                                                }`}
+                                            >
+                                                {active && (
+                                                    <motion.span
+                                                        layoutId="feed-filter-pill"
+                                                        transition={{ type: "spring", stiffness: 460, damping: 34 }}
+                                                        className="absolute inset-0 rounded-full bg-[var(--accent-primary)] shadow-xs"
+                                                    />
+                                                )}
+                                                <span className="relative z-10">{tab.label}</span>
+                                            </button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+
                             <StoriesStrip
                                 user={user}
                                 groups={storyGroups}
@@ -753,6 +833,23 @@ export function CommunityWorkspace() {
                                 </div>
                             )}
                         </>
+                    )}
+
+                    {/* EXPLORE VIEW */}
+                    {view === "explore" && (
+                        <ExploreView
+                            events={upcomingEvents}
+                            clubs={clubs}
+                            suggestions={suggestions}
+                            onNavigate={navigate}
+                            onOpenClubDetail={cid => {
+                                setSelectedClubId(cid);
+                                navigate("clubs");
+                            }}
+                            onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
+                            onAddFriend={handleSendFriendRequest}
+                            onToggleRsvp={handleRsvp}
+                        />
                     )}
 
                     {/* FRIENDS VIEW */}
@@ -933,136 +1030,15 @@ export function CommunityWorkspace() {
                         />
                     )}
 
-                    {/* CLUBS VIEW */}
+                    {/* CLUBS VIEW (WHATSAPP-COMMUNITY STYLE + ADMIN APPROVAL) */}
                     {view === "clubs" && (
-                        <>
-                            <div className="flex flex-wrap items-end justify-between gap-3">
-                                <div>
-                                    <h1 className="text-2xl font-extrabold tracking-[-0.02em] text-ink m-0">Student Clubs</h1>
-                                    <p className="text-sm text-ink-2 mt-0.5 mb-0">Browse societies at JIS University, Agarpara and manage memberships.</p>
-                                </div>
-                                <button
-                                    type="button"
-                                    onClick={() => setClubModalOpen(true)}
-                                    className="btn-press inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-cobalt text-xs font-semibold text-surface hover:bg-cobalt-hover cursor-pointer"
-                                >
-                                    <Plus size={15} weight="bold" /> Create Club
-                                </button>
-                            </div>
-
-                            <div className="flex flex-col gap-2.5">
-                                <input
-                                    type="search"
-                                    value={clubsSearch}
-                                    onChange={e => setClubsSearch(e.target.value)}
-                                    placeholder="Search clubs by name or topic..."
-                                    aria-label="Search clubs"
-                                    className="w-full min-h-[40px] px-3.5 rounded-xl border border-rule bg-surface text-sm text-ink"
-                                />
-                                <div className="flex flex-wrap gap-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => setClubsFilter("all")}
-                                        className={`btn-press min-h-[34px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                                            clubsFilter === "all" ? "bg-cobalt border-cobalt text-surface" : "bg-surface border-rule text-ink-2"
-                                        }`}
-                                    >
-                                        All Clubs ({clubs.length})
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => setClubsFilter("mine")}
-                                        className={`btn-press min-h-[34px] px-3.5 rounded-xl text-xs font-semibold border cursor-pointer ${
-                                            clubsFilter === "mine" ? "bg-cobalt border-cobalt text-surface" : "bg-surface border-rule text-ink-2"
-                                        }`}
-                                    >
-                                        My Clubs ({clubs.filter(c => c.joined).length})
-                                    </button>
-                                </div>
-                            </div>
-
-                            <div className="flex flex-col gap-3">
-                                {filteredClubs.length > 0 ? (
-                                    filteredClubs.map((club, idx) => {
-                                        const canDel = club.created_by === user.id || user.isAdmin;
-                                        return (
-                                            <article key={club.id} className="bg-surface border border-rule shadow-card rounded-2xl p-5">
-                                                <div className="flex items-center gap-3">
-                                                    <span
-                                                        style={{ backgroundColor: CLUB_SWATCHES[idx % CLUB_SWATCHES.length] }}
-                                                        className="w-10 h-10 rounded-full inline-flex items-center justify-center text-xs font-bold text-white shrink-0"
-                                                    >
-                                                        {getTwoLetterInitials(club.name)}
-                                                    </span>
-                                                    <div className="flex items-center gap-2 flex-wrap">
-                                                        <h2 className="text-lg font-bold m-0 text-ink">{club.name}</h2>
-                                                        {club.joined && <Badge tone="cobalt">Joined</Badge>}
-                                                    </div>
-                                                </div>
-                                                <p className="text-sm text-ink-2 mt-2.5 mb-0 leading-relaxed">
-                                                    {club.description || "Student-led society at JIS University, Agarpara."}
-                                                </p>
-                                                <div className="mt-3.5 pt-3 border-t border-rule flex flex-wrap items-center justify-between gap-2">
-                                                    <span className="text-xs text-ink-muted tabular-nums">
-                                                        {club.member_count} {club.member_count === 1 ? "member" : "members"} · Created by {club.creator_name || "Student"}
-                                                    </span>
-                                                    <div className="flex items-center gap-2">
-                                                        <button
-                                                            type="button"
-                                                            aria-pressed={club.joined}
-                                                            disabled={Boolean(busyIds[`club-${club.id}`])}
-                                                            onClick={async () => {
-                                                                const key = `club-${club.id}`;
-                                                                setBusyIds(b => ({ ...b, [key]: true }));
-                                                                const res = await api<{ joined: boolean; member_count: number }>(`/api/clubs/${club.id}/join`, { method: "POST" });
-                                                                setBusyIds(b => ({ ...b, [key]: false }));
-                                                                if (res.ok && res.data.success) {
-                                                                    setClubs(prev => prev.map(x => (x.id === club.id ? { ...x, joined: res.data.joined, member_count: res.data.member_count } : x)));
-                                                                    toast(res.data.joined ? `Joined ${club.name}.` : `Left ${club.name}.`, "success");
-                                                                }
-                                                            }}
-                                                            className={`btn-press min-h-[34px] px-3.5 rounded-xl text-xs font-semibold cursor-pointer ${
-                                                                club.joined ? "border border-rule-strong bg-surface text-ink hover:bg-field" : "bg-cobalt text-surface hover:bg-cobalt-hover"
-                                                            }`}
-                                                        >
-                                                            {club.joined ? "Leave Club" : "Join Club"}
-                                                        </button>
-                                                        {canDel && (
-                                                            <button
-                                                                type="button"
-                                                                onClick={() =>
-                                                                    askConfirm({
-                                                                        title: "Delete club?",
-                                                                        message: "This club and its membership roster will be removed.",
-                                                                        confirmLabel: "Delete Club",
-                                                                        danger: true,
-                                                                        onConfirm: async () => {
-                                                                            const res = await api(`/api/clubs/${club.id}`, { method: "DELETE" });
-                                                                            if (res.ok) {
-                                                                                setClubs(prev => prev.filter(x => x.id !== club.id));
-                                                                                toast("Club deleted.", "success");
-                                                                            }
-                                                                        }
-                                                                    })
-                                                                }
-                                                                className="btn-press min-h-[34px] px-3 rounded-xl bg-crimson-soft text-xs font-semibold text-crimson cursor-pointer"
-                                                            >
-                                                                Delete
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                            </article>
-                                        );
-                                    })
-                                ) : (
-                                    <div className="bg-surface border border-dashed border-rule-strong rounded-2xl p-10 text-center">
-                                        <h2 className="text-base font-bold m-0">No clubs found</h2>
-                                        <p className="text-xs text-ink-2 mt-1 mb-0">Try another filter or start a new student society.</p>
-                                    </div>
-                                )}
-                            </div>
-                        </>
+                        <ClubsWorkspaceView
+                            user={user}
+                            clubs={clubs}
+                            initialClubId={selectedClubId}
+                            onClubsChanged={loadClubs}
+                            onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
+                        />
                     )}
 
                     {/* LOST & FOUND VIEW */}
@@ -1308,38 +1284,46 @@ export function CommunityWorkspace() {
                         </>
                     )}
 
-                    {/* DEDICATED INBOX / MESSAGES VIEW */}
+                    {/* DEDICATED INBOX / MESSAGES VIEW (2-PANE ON DESKTOP, FULL-SCREEN ON MOBILE) */}
                     {view === "messages" && (
-                        <div className="h-[calc(100dvh-160px)] min-h-[460px]">
-                            {activeConversation ? (
-                                <ChatWindow
+                        <div className="jis-card rounded-2xl overflow-hidden h-[calc(100dvh-140px)] min-h-[500px] md:grid md:grid-cols-[290px_minmax(0,1fr)]">
+                            <div className={`${activeConversation ? "hidden md:block" : "block"} h-full border-r border-[var(--border-subtle)] p-3 overflow-hidden`}>
+                                <MessagingRail
                                     user={user}
-                                    conversation={activeConversation}
-                                    fullScreen
-                                    onClose={() => setActiveConversation(null)}
-                                    onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
-                                    onRefreshConversations={loadConversations}
-                                    onLeftGroup={cid => {
-                                        setActiveConversation(null);
-                                        setConversations(prev => prev.filter(c => c.id !== cid));
+                                    conversations={conversations}
+                                    activeConversationId={activeConversation?.id ?? null}
+                                    friends={friends}
+                                    onSelectConversation={conv => setActiveConversation(conv)}
+                                    onConversationCreated={conv => {
+                                        setActiveConversation(conv);
+                                        loadConversations();
                                     }}
                                 />
-                            ) : (
-                                <div className="bg-surface rounded-2xl border border-rule shadow-card h-full overflow-hidden">
-                                    <MessagingRail
+                            </div>
+                            <div className={`${activeConversation ? "block" : "hidden md:flex md:items-center md:justify-center"} h-full overflow-hidden`}>
+                                {activeConversation ? (
+                                    <ChatWindow
                                         user={user}
-                                        conversations={conversations}
-                                        activeConversationId={null}
-                                        friends={friends}
-                                        onSelectConversation={conv => setActiveConversation(conv)}
-                                        onOpenAllMessages={() => {}}
-                                        onConversationCreated={conv => {
-                                            setActiveConversation(conv);
-                                            loadConversations();
+                                        conversation={activeConversation}
+                                        fullScreen
+                                        onClose={() => setActiveConversation(null)}
+                                        onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
+                                        onRefreshConversations={loadConversations}
+                                        onLeftGroup={cid => {
+                                            setActiveConversation(null);
+                                            setConversations(prev => prev.filter(c => c.id !== cid));
                                         }}
                                     />
-                                </div>
-                            )}
+                                ) : (
+                                    <div className="text-center p-6 max-w-xs">
+                                        <MessageCircle size={28} className="mx-auto mb-2 text-[var(--ink-muted)]" />
+                                        <p className="text-sm font-semibold text-[var(--ink-primary)] m-0">Select a conversation</p>
+                                        <p className="text-xs text-[var(--ink-muted)] mt-1 mb-0">
+                                            Pick a direct message or study group from the left, or start a new chat.
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
                         </div>
                     )}
 
@@ -1377,65 +1361,84 @@ export function CommunityWorkspace() {
                     )}
                 </main>
 
-                {/* COL 3 — INNER RIGHT STACK (Profile Completion + Friend Requests + Upcoming Events) */}
-                <aside
-                    aria-label="Profile progress and friend requests"
-                    className="hidden md:block py-4 sm:py-5 pr-4 min-[1360px]:pr-5 sticky top-[64px]"
-                >
-                    <InnerRightColumn
+                {/* COL 3 — CAMPUS PULSE CONTEXTUAL RAIL (Replaces InnerRightColumn & removes 4th column) */}
+                <div className="hidden xl:block py-5">
+                    <CampusPulseRail
                         user={user}
-                        incomingRequests={incomingRequests}
+                        events={upcomingEvents}
+                        clubs={clubs}
+                        friendRequests={incomingRequests}
                         suggestions={suggestions}
-                        upcomingEvents={upcomingEvents}
-                        friendsCount={friends.length}
-                        busyIds={busyIds}
-                        onNavigate={navigate}
-                        onUpdateProfile={openEditProfile}
-                        onRespondRequest={handleRespondFriendRequest}
-                        onSendRequest={handleSendFriendRequest}
-                        onRsvp={handleRsvp}
-                    />
-                </aside>
-
-                {/* COL 4 — FAR-RIGHT WHITE MESSAGING & GROUPS RAIL (>= 1360px) */}
-                <aside
-                    aria-label="Messages and chat groups"
-                    className="jis-messages-rail bg-surface border-l border-rule sticky top-[64px] h-[calc(100dvh-64px)]"
-                >
-                    <MessagingRail
-                        user={user}
-                        conversations={conversations}
-                        activeConversationId={activeConversation?.id ?? null}
-                        friends={friends}
-                        onSelectConversation={conv => setActiveConversation(conv)}
-                        onOpenAllMessages={() => navigate("messages")}
-                        onConversationCreated={conv => {
-                            setActiveConversation(conv);
-                            loadConversations();
+                        onOpenSettings={() => setSettingsOpen(true)}
+                        onOpenEvents={() => navigate("events")}
+                        onOpenFriends={() => navigate("friends")}
+                        onOpenClubs={() => navigate("clubs")}
+                        onOpenClubDetail={cid => {
+                            setSelectedClubId(cid);
+                            navigate("clubs");
                         }}
+                        onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
+                        onAcceptRequest={uid => handleRespondFriendRequest(uid, "accept")}
+                        onDeclineRequest={uid => handleRespondFriendRequest(uid, "decline")}
+                        onAddFriend={handleSendFriendRequest}
+                        onToggleRsvp={handleRsvp}
                     />
-                </aside>
+                </div>
             </div>
 
-            {/* DOCKED CHAT WINDOW (Desktop when not on #messages) */}
-            {activeConversation && view !== "messages" && (
-                <ChatWindow
-                    user={user}
-                    conversation={activeConversation}
-                    onClose={() => setActiveConversation(null)}
-                    onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
-                    onRefreshConversations={loadConversations}
-                    onLeftGroup={cid => {
-                        setActiveConversation(null);
-                        setConversations(prev => prev.filter(c => c.id !== cid));
-                    }}
-                />
+            {/* FLOATING DESKTOP MESSAGES ACCESS PILL */}
+            {view !== "messages" && !activeConversation && (
+                <button
+                    type="button"
+                    onClick={() => setMessagesDrawerOpen(true)}
+                    aria-label="Open campus messages"
+                    className="hidden lg:inline-flex fixed right-6 bottom-6 z-40 btn-press items-center gap-2.5 h-11 px-4 rounded-full border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-[var(--shadow-float)] hover:border-[var(--accent-primary)]/50 hover:-translate-y-0.5 transition-all cursor-pointer"
+                >
+                    <span className="relative flex items-center justify-center">
+                        <MessageCircle size={17} strokeWidth={2} className="text-[var(--accent-primary)]" />
+                        {totalUnreadMessages > 0 && (
+                            <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-[var(--college-lime)] ring-2 ring-[var(--bg-surface)]" />
+                        )}
+                    </span>
+                    <span className="text-xs font-semibold">Messages</span>
+                    {totalUnreadMessages > 0 && (
+                        <span className="px-1.5 min-w-[20px] h-5 rounded-full bg-[var(--accent-primary)] text-white text-[11px] font-bold inline-flex items-center justify-center tabular-nums">
+                            {totalUnreadMessages}
+                        </span>
+                    )}
+                </button>
             )}
+
+            {/* DOCKED CHAT WINDOW (Desktop when a conversation is open and not on #messages) */}
+            {activeConversation && view !== "messages" && (
+                <div className="hidden md:block fixed right-6 bottom-6 z-50 w-[380px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-float)] overflow-hidden">
+                    <ChatWindow
+                        user={user}
+                        conversation={activeConversation}
+                        onClose={() => setActiveConversation(null)}
+                        onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
+                        onRefreshConversations={loadConversations}
+                        onLeftGroup={cid => {
+                            setActiveConversation(null);
+                            setConversations(prev => prev.filter(c => c.id !== cid));
+                        }}
+                    />
+                </div>
+            )}
+
+            {/* COMMAND PALETTE (Ctrl/Cmd + K) */}
+            <CommandPalette
+                open={cmdPaletteOpen}
+                onOpenChange={setCmdPaletteOpen}
+                onNavigate={tab => navigate(tab)}
+                onOpenProfile={uid => navigate("profile", { profileId: uid, restoreScroll: false })}
+                onOpenMessages={() => setMessagesDrawerOpen(true)}
+            />
 
             {/* TABLET LEFT NAVIGATION DRAWER (RADIX) */}
             <Dialog.Root open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
                 <Dialog.Portal>
-                    <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[95] bg-ink/40" />
+                    <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[95] bg-black/50 backdrop-blur-[3px]" />
                     <Dialog.Content className="drawer-left fixed top-0 bottom-0 left-0 z-[96] w-[260px] bg-surface border-r border-rule shadow-2xl">
                         <Dialog.Title className="sr-only">Campus Navigation</Dialog.Title>
                         <LeftSidebar
@@ -1454,7 +1457,7 @@ export function CommunityWorkspace() {
             {/* LAPTOP / TABLET / PHONE MESSAGES DRAWER (RADIX) */}
             <Dialog.Root open={messagesDrawerOpen} onOpenChange={setMessagesDrawerOpen}>
                 <Dialog.Portal>
-                    <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[95] bg-ink/40" />
+                    <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[95] bg-black/30 backdrop-blur-[2px]" />
                     <Dialog.Content className="drawer-right fixed top-0 bottom-0 right-0 z-[96] w-[min(340px,100vw)] bg-surface border-l border-rule shadow-2xl flex flex-col">
                         <div className="px-4 py-3 border-b border-rule flex items-center justify-between">
                             <Dialog.Title className="text-base font-bold text-ink m-0">Messages &amp; Groups</Dialog.Title>
@@ -1464,7 +1467,7 @@ export function CommunityWorkspace() {
                                 </button>
                             </Dialog.Close>
                         </div>
-                        <div className="flex-1 overflow-hidden">
+                        <div className="flex-1 overflow-hidden p-3">
                             <MessagingRail
                                 user={user}
                                 conversations={conversations}
@@ -1566,7 +1569,7 @@ export function CommunityWorkspace() {
             {/* MOBILE DISCOVER SHEET (ALL REMAINING FEATURES) */}
             <Dialog.Root open={discoverOpen} onOpenChange={setDiscoverOpen}>
                 <Dialog.Portal>
-                    <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[90] bg-ink/40" />
+                    <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px]" />
                     <Dialog.Content className="sheet-content fixed left-0 right-0 bottom-0 z-[91] bg-surface border-t border-rule rounded-t-3xl p-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-h-[82dvh] overflow-y-auto">
                         <div className="flex items-center justify-between mb-3">
                             <Dialog.Title className="text-lg font-bold m-0">Discover JIS Campus</Dialog.Title>

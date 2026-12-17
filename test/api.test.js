@@ -407,18 +407,32 @@ test("5. Posts, magic-byte upload validation, saved post isolation, events RSVP,
     assert.equal(rsvp2.data.going, false);
     assert.equal(rsvp2.data.rsvp_count, 0);
 
-    // Clubs creation + join/leave returns real joined & member_count
+    // Clubs creation starts pending -> admin approves -> join request -> creator approves -> leave
     const club = await mina.request("/api/clubs", {
         method: "POST",
         body: { name: "Campus Radio", description: "Student podcasts & music" }
     });
     assert.equal(club.status, 201);
+    assert.equal(club.data.status, "pending");
+    const approveClub = await admin.request(`/api/admin/clubs/${club.data.clubId}/status`, {
+        method: "PATCH",
+        body: { status: "approved" }
+    });
+    assert.equal(approveClub.status, 200);
     const join1 = await ishan.request(`/api/clubs/${club.data.clubId}/join`, { method: "POST" });
-    assert.equal(join1.data.joined, true);
+    assert.equal(join1.data.status, "pending");
+    assert.equal(join1.data.joined, false);
     assert.equal(join1.data.member_count, 1);
+    const ishanId = db.prepare("SELECT id FROM users WHERE email = 'ishan@jis.test'").get().id;
+    const approveMember = await mina.request(`/api/clubs/${club.data.clubId}/requests/${ishanId}`, {
+        method: "POST",
+        body: { action: "approve" }
+    });
+    assert.equal(approveMember.status, 200);
+    assert.equal(approveMember.data.member_count, 2);
     const join2 = await ishan.request(`/api/clubs/${club.data.clubId}/join`, { method: "POST" });
     assert.equal(join2.data.joined, false);
-    assert.equal(join2.data.member_count, 0);
+    assert.equal(join2.data.member_count, 1);
 
     // Lost & Found creation + resolve idempotency
     const lf = await mina.request("/api/lost-found", {
@@ -739,4 +753,99 @@ test("10. 24h stories expiration, study file posts, marketplace ownership, and g
     const searchRes = await ishan.request("/api/search?q=Casio");
     assert.equal(searchRes.status, 200);
     assert.ok(searchRes.data.listings.some(l => l.id === listingId));
+});
+
+test("11. WhatsApp-Community Clubs lifecycle & feed filters", async () => {
+    const admin = new Client();
+    assert.equal((await admin.request("/api/login", { method: "POST", body: { email: "admin@jis.test", password: "AdminPass123!" } })).status, 200);
+
+    const mina = new Client();
+    assert.equal((await mina.request("/api/login", { method: "POST", body: { email: "mina@jis.test", password: "NewPassword456!" } })).status, 200);
+
+    const ishan = new Client();
+    assert.equal((await ishan.request("/api/login", { method: "POST", body: { email: "ishan@jis.test", password: "IshanPass123!" } })).status, 200);
+    const ishanId = db.prepare("SELECT id FROM users WHERE email = 'ishan@jis.test'").get().id;
+
+    // 1. Mina proposes a club -> pending, hidden from Ishan & search
+    const prop = await mina.request("/api/clubs", {
+        method: "POST",
+        body: { name: "JIS Robotics Guild", description: "Autonomous bots & ROS2", category: "Tech & Coding" }
+    });
+    assert.equal(prop.status, 201);
+    assert.equal(prop.data.status, "pending");
+    const clubId = prop.data.clubId;
+
+    const ishanListBefore = await ishan.request("/api/clubs");
+    assert.equal(ishanListBefore.data.clubs.some(c => c.id === clubId), false);
+    const ishanSearchBefore = await ishan.request("/api/search?q=Robotics");
+    assert.equal(ishanSearchBefore.data.clubs.some(c => c.id === clubId), false);
+
+    // Non-admin cannot approve club
+    assert.equal((await mina.request(`/api/admin/clubs/${clubId}/status`, { method: "PATCH", body: { status: "approved" } })).status, 403);
+
+    // 2. Admin approves club -> default channels created & visible publicly
+    const adminApprove = await admin.request(`/api/admin/clubs/${clubId}/status`, {
+        method: "PATCH",
+        body: { status: "approved" }
+    });
+    assert.equal(adminApprove.status, 200);
+
+    const ishanListAfter = await ishan.request("/api/clubs");
+    assert.ok(ishanListAfter.data.clubs.some(c => c.id === clubId));
+
+    // 3. Ishan requests to join -> pending; blocked from channels until Mina approves
+    const reqJoin = await ishan.request(`/api/clubs/${clubId}/join`, { method: "POST" });
+    assert.equal(reqJoin.data.status, "pending");
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/channels`)).status, 403);
+
+    // Non-creator cannot approve join requests or create channels
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/requests/${ishanId}`, { method: "POST", body: { action: "approve" } })).status, 403);
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/channels`, { method: "POST", body: { name: "Hack" } })).status, 403);
+
+    // 4. Creator Mina approves Ishan
+    const minaApprove = await mina.request(`/api/clubs/${clubId}/requests/${ishanId}`, {
+        method: "POST",
+        body: { action: "approve" }
+    });
+    assert.equal(minaApprove.status, 200);
+    assert.equal(minaApprove.data.member_count, 2);
+
+    const channelsRes = await ishan.request(`/api/clubs/${clubId}/channels`);
+    assert.equal(channelsRes.status, 200);
+    const announcements = channelsRes.data.channels.find(c => c.posting_mode === "creator_only");
+    const generalChat = channelsRes.data.channels.find(c => c.posting_mode === "all_members");
+    assert.ok(announcements && generalChat);
+
+    // Ishan can post in General Chat, blocked from creator-only Announcements
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/channels/${generalChat.id}/messages`, { method: "POST", body: { content: "Excited to join!" } })).status, 201);
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/channels/${announcements.id}/messages`, { method: "POST", body: { content: "Should fail" } })).status, 403);
+
+    // 5. Creator creates a sub-group and publishes public + members-only showcase posts
+    const subGroup = await mina.request(`/api/clubs/${clubId}/channels`, {
+        method: "POST",
+        body: { name: "ROS2 Hardware", posting_mode: "all_members" }
+    });
+    assert.equal(subGroup.status, 201);
+
+    const pubForm = new FormData();
+    pubForm.append("content", "Public Robotics Showcase");
+    pubForm.append("visibility", "public");
+    assert.equal((await mina.request(`/api/clubs/${clubId}/posts`, { method: "POST", body: pubForm })).status, 201);
+
+    const memForm = new FormData();
+    memForm.append("content", "Members-only Lab Key Info");
+    memForm.append("visibility", "members");
+    const memPost = await mina.request(`/api/clubs/${clubId}/posts`, { method: "POST", body: memForm });
+    assert.equal(memPost.status, 201);
+
+    // Approved member Ishan sees both, likes & comments
+    const ishanPosts = await ishan.request(`/api/clubs/${clubId}/posts`);
+    assert.equal(ishanPosts.data.posts.length, 2);
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/posts/${memPost.data.post.id}/like`, { method: "POST" })).data.liked, true);
+    assert.equal((await ishan.request(`/api/clubs/${clubId}/posts/${memPost.data.post.id}/comments`, { method: "POST", body: { content: "Got it!" } })).status, 201);
+
+    // Feed filter check
+    const studyFeed = await ishan.request("/api/posts?filter=study");
+    assert.equal(studyFeed.status, 200);
+    assert.ok(studyFeed.data.posts.every(p => p.post_type === "study"));
 });

@@ -11,7 +11,7 @@ const db = require("./database");
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const UPLOADS_DIR = process.env.UPLOADS_DIR || path.join(__dirname, "uploads");
+const UPLOADS_DIR = process.env.UPLOADS_DIR || (process.env.VERCEL ? path.join("/tmp", "uploads") : path.join(__dirname, "uploads"));
 const MAIL_MODE = process.env.MAIL_MODE || "smtp";
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -1573,19 +1573,37 @@ app.get("/api/posts", requireLogin, (req, res) => {
         const viewerId = req.userSession.userId;
         const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
         const offset = Math.max(Number(req.query.offset) || 0, 0);
+        const filter = String(req.query.filter || "recent").toLowerCase();
+
+        let whereClause = "users.account_status = 'approved'";
+        const params = [];
+
+        if (filter === "following") {
+            whereClause += ` AND (posts.user_id = ? OR EXISTS (
+                SELECT 1 FROM friendships f
+                WHERE f.status = 'accepted'
+                  AND ((f.requester_id = ? AND f.addressee_id = posts.user_id)
+                    OR (f.addressee_id = ? AND f.requester_id = posts.user_id))
+            ))`;
+            params.push(viewerId, viewerId, viewerId);
+        } else if (filter === "announcements") {
+            whereClause += " AND posts.post_type = 'announcement'";
+        } else if (filter === "study") {
+            whereClause += " AND posts.post_type = 'study'";
+        }
 
         const total = db.prepare(`
             SELECT COUNT(*) AS count
             FROM posts
             INNER JOIN users ON posts.user_id = users.id
-            WHERE users.account_status = 'approved'
-        `).get().count;
+            WHERE ${whereClause}
+        `).get(...params).count;
 
         const rows = db.prepare(`
-            ${buildPostSelect(viewerId)}
+            ${buildPostSelect(viewerId, whereClause)}
             ORDER BY posts.created_at DESC, posts.id DESC
             LIMIT ? OFFSET ?
-        `).all(limit, offset);
+        `).all(...params, limit, offset);
 
         res.json({
             success: true,
@@ -1593,6 +1611,7 @@ app.get("/api/posts", requireLogin, (req, res) => {
             total,
             limit,
             offset,
+            filter,
             hasMore: offset + rows.length < total
         });
     } catch (error) {
@@ -2276,111 +2295,19 @@ app.delete("/api/events/:id", requireLogin, (req, res) => {
 });
 
 /* =====================================================
-   CLUBS
+   CLUBS (WHATSAPP-COMMUNITY STYLE + ADMIN APPROVAL)
 ===================================================== */
 
-app.get("/api/clubs", requireLogin, (req, res) => {
-    try {
-        const clubs = db.prepare(`
-            SELECT c.*, u.full_name AS creator_name,
-                COUNT(cm.id) AS member_count,
-                EXISTS(
-                    SELECT 1 FROM club_members mine
-                    WHERE mine.club_id = c.id AND mine.user_id = ?
-                ) AS joined
-            FROM clubs c
-            LEFT JOIN users u ON u.id = c.created_by
-            LEFT JOIN club_members cm ON cm.club_id = c.id
-            GROUP BY c.id
-            ORDER BY member_count DESC, c.created_at DESC
-        `).all(req.userSession.userId).map(club => ({
-            ...club,
-            created_at: normalizeTimestamp(club.created_at),
-            member_count: Number(club.member_count || 0),
-            joined: Boolean(club.joined)
-        }));
-
-        res.json({ success: true, clubs });
-    } catch (error) {
-        console.error("Clubs error:", error.message);
-        res.status(500).json({ success: false, message: "Could not load clubs." });
-    }
-});
-
-app.post("/api/clubs", requireLogin, (req, res) => {
-    try {
-        const name = req.body.name?.trim();
-        const description = req.body.description?.trim() || "";
-        if (!name) {
-            return res.status(400).json({ success: false, message: "Club name is required." });
-        }
-
-        const result = db.prepare(
-            "INSERT INTO clubs (name, description, created_by) VALUES (?, ?, ?)"
-        ).run(name, description, req.userSession.userId);
-
-        res.status(201).json({ success: true, clubId: Number(result.lastInsertRowid) });
-    } catch (error) {
-        console.error("Create club error:", error.message);
-        res.status(500).json({ success: false, message: "Could not create club." });
-    }
-});
-
-app.post("/api/clubs/:id/join", requireLogin, (req, res) => {
-    try {
-        const clubId = Number(req.params.id);
-        const userId = req.userSession.userId;
-
-        if (!Number.isInteger(clubId) || clubId <= 0) {
-            return res.status(400).json({ success: false, message: "Invalid club ID." });
-        }
-
-        const club = db.prepare("SELECT id FROM clubs WHERE id = ?").get(clubId);
-        if (!club) {
-            return res.status(404).json({ success: false, message: "Club not found." });
-        }
-
-        const existing = db.prepare(
-            "SELECT id FROM club_members WHERE club_id = ? AND user_id = ?"
-        ).get(clubId, userId);
-
-        let joined;
-        if (existing) {
-            db.prepare("DELETE FROM club_members WHERE club_id = ? AND user_id = ?").run(clubId, userId);
-            joined = false;
-        } else {
-            db.prepare("INSERT INTO club_members (club_id, user_id) VALUES (?, ?)").run(clubId, userId);
-            joined = true;
-        }
-
-        const memberCount = db.prepare(
-            "SELECT COUNT(*) AS count FROM club_members WHERE club_id = ?"
-        ).get(clubId).count;
-
-        return res.json({ success: true, joined, member_count: memberCount });
-    } catch (error) {
-        console.error("Join club error:", error.message);
-        return res.status(500).json({ success: false, message: "Could not update membership." });
-    }
-});
-
-app.delete("/api/clubs/:id", requireLogin, (req, res) => {
-    try {
-        const clubId = Number(req.params.id);
-        const club = db.prepare("SELECT * FROM clubs WHERE id = ?").get(clubId);
-        if (!club) {
-            return res.status(404).json({ success: false, message: "Club not found." });
-        }
-        if (club.created_by !== req.userSession.userId && !req.userSession.isAdmin) {
-            return res.status(403).json({ success: false, message: "Not allowed." });
-        }
-
-        db.prepare("DELETE FROM clubs WHERE id = ?").run(clubId);
-        res.json({ success: true });
-    } catch (error) {
-        console.error("Delete club error:", error.message);
-        res.status(500).json({ success: false, message: "Could not delete club." });
-    }
+const attachClubRoutes = require("./routes/clubs");
+attachClubRoutes(app, {
+    db,
+    requireLogin,
+    requireAdmin,
+    normalizeTimestamp,
+    safeUnlink,
+    UPLOADS_DIR,
+    runSingleUpload,
+    postUpload: createImageUpload(UPLOADS_DIR, 5 * 1024 * 1024)
 });
 
 /* =====================================================
@@ -2654,8 +2581,9 @@ app.get("/api/admin/reports", requireAdmin, (_req, res) => {
                 (SELECT COUNT(*) FROM posts) AS posts,
                 (SELECT COUNT(*) FROM events) AS events,
                 (SELECT COUNT(*) FROM event_rsvps) AS event_rsvps,
-                (SELECT COUNT(*) FROM clubs) AS clubs,
-                (SELECT COUNT(*) FROM club_members) AS club_memberships,
+                (SELECT COUNT(*) FROM clubs WHERE status = 'approved') AS clubs,
+                (SELECT COUNT(*) FROM clubs WHERE status = 'pending') AS pending_clubs,
+                (SELECT COUNT(*) FROM club_members WHERE status = 'approved') AS club_memberships,
                 (SELECT COUNT(*) FROM lost_found WHERE status = 'open') AS open_lost_found,
                 (SELECT COUNT(*) FROM lost_found WHERE status = 'resolved') AS resolved_lost_found,
                 (SELECT COUNT(*) FROM student_reviews WHERE status = 'approved' AND public_consent = 1) AS approved_reviews,

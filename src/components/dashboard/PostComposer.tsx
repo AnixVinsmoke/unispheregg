@@ -1,14 +1,6 @@
 import React, { useRef, useState } from "react";
-import {
-    CalendarBlank,
-    DotsThree,
-    FileText,
-    Image as ImageIcon,
-    Megaphone,
-    Paperclip,
-    X
-} from "@phosphor-icons/react";
-import { api, formatFileSize } from "../../lib/api";
+import { Calendar, FileText, Image as ImageIcon, Megaphone, Paperclip, X } from "lucide-react";
+import { apiJson, formatFileSize } from "../../lib/api";
 import type { Post, User } from "../../lib/types";
 import { Avatar, ModalDialog, useToast } from "../ui";
 
@@ -30,337 +22,156 @@ export function PostComposer({
     const { toast } = useToast();
     const firstName = (user.fullName || "Student").split(" ")[0];
 
+    const [expanded, setExpanded] = useState(false);
     const [quickText, setQuickText] = useState("");
-    const [quickBusy, setQuickBusy] = useState(false);
-    const [moreMenuOpen, setMoreMenuOpen] = useState(false);
-
-    // Rich composer modal
-    const [localModalOpen, setLocalModalOpen] = useState(false);
-    const modalOpen = externalModalOpen ?? localModalOpen;
-    const setModalOpen = (o: boolean) => {
-        setLocalModalOpen(o);
-        onExternalModalChange?.(o);
-    };
-
-    const [mode, setMode] = useState<"post" | "study" | "announcement">("post");
-    const [text, setText] = useState("");
+    const [postType, setPostType] = useState<"post" | "study" | "announcement">("post");
     const [studySubject, setStudySubject] = useState("");
     const [mediaFile, setMediaFile] = useState<File | null>(null);
     const [mediaPreview, setMediaPreview] = useState<string | null>(null);
     const [studyFile, setStudyFile] = useState<File | null>(null);
-    const [err, setErr] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-
+    const [quickBusy, setQuickBusy] = useState(false);
+    const [dragging, setDragging] = useState(false);
     const mediaInputRef = useRef<HTMLInputElement | null>(null);
     const docInputRef = useRef<HTMLInputElement | null>(null);
 
-    const clearModal = () => {
+    // Rich composer modal (for mobile FAB or external trigger)
+    const [localModalOpen, setLocalModalOpen] = useState(false);
+    const modalOpen = externalModalOpen ?? localModalOpen;
+    const setModalOpen = (o: boolean) => {
+        if (onExternalModalChange) onExternalModalChange(o);
+        else setLocalModalOpen(o);
+    };
+
+    const attachMedia = (file: File | null) => {
+        setMediaFile(file);
         if (mediaPreview) URL.revokeObjectURL(mediaPreview);
-        setText("");
+        setMediaPreview(file ? URL.createObjectURL(file) : null);
+        if (file) setExpanded(true);
+    };
+
+    const resetComposer = () => {
+        setQuickText("");
+        setPostType("post");
         setStudySubject("");
+        if (mediaPreview) URL.revokeObjectURL(mediaPreview);
         setMediaFile(null);
         setMediaPreview(null);
         setStudyFile(null);
-        setMode("post");
-        setErr(null);
+        setExpanded(false);
     };
 
-    const openRich = (nextMode: "post" | "study" | "announcement", triggerPicker?: "media" | "doc") => {
-        setMoreMenuOpen(false);
-        if (quickText.trim() && !text.trim()) {
-            setText(quickText);
-            setQuickText("");
-        }
-        setMode(nextMode);
-        setErr(null);
-        setModalOpen(true);
-        if (triggerPicker === "media") {
-            window.setTimeout(() => mediaInputRef.current?.click(), 120);
-        } else if (triggerPicker === "doc") {
-            window.setTimeout(() => docInputRef.current?.click(), 120);
-        }
-    };
-
-    const handleQuickSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        const trimmed = quickText.trim();
-        if (!trimmed) {
-            openRich("post");
+    const handlePublish = async (e?: React.FormEvent) => {
+        if (e) e.preventDefault();
+        if (!quickText.trim() && !mediaFile && !studyFile) {
+            toast("Write something or attach media to post.", "error");
             return;
         }
-        if (quickBusy) return;
         setQuickBusy(true);
-        const fd = new FormData();
-        fd.append("content", trimmed);
-        fd.append("postType", "post");
-        const res = await api<{ post: Post }>("/api/posts", { method: "POST", body: fd });
-        setQuickBusy(false);
-        if (!res.ok || !res.data.success) {
-            toast(res.data.message || "Could not publish post.", "error");
-            return;
+        try {
+            const fd = new FormData();
+            fd.append("content", quickText.trim());
+            fd.append("postType", postType);
+            if (postType === "study" && studySubject.trim()) {
+                fd.append("studySubject", studySubject.trim());
+            }
+            if (mediaFile) fd.append("postMedia", mediaFile);
+            if (studyFile) fd.append("studyFile", studyFile);
+
+            const res = await apiJson<{ post: Post }>("/api/posts", {
+                method: "POST",
+                body: fd
+            });
+            onPublished(res.post);
+            resetComposer();
+            setModalOpen(false);
+            toast("Published to Campus Feed!", "success");
+        } catch (err) {
+            toast((err as Error).message || "Could not publish post.", "error");
+        } finally {
+            setQuickBusy(false);
         }
-        setQuickText("");
-        onPublished(res.data.post);
-        toast("Post published.", "success");
     };
 
-    const handleRichSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setErr(null);
-        const trimmed = text.trim();
-        if (!trimmed && !mediaFile && !studyFile) {
-            setErr("Add text, a photo/video, or a study file.");
-            return;
-        }
-        if (busy) return;
-        setBusy(true);
-        const fd = new FormData();
-        fd.append("content", trimmed);
-        fd.append("postType", mode);
-        if (studySubject.trim()) fd.append("studySubject", studySubject.trim());
-        if (mediaFile) {
-            fd.append(mediaFile.type.startsWith("image/") ? "postImage" : "postMedia", mediaFile);
-        }
-        if (studyFile) {
-            fd.append("studyFile", studyFile);
-        }
-        const res = await api<{ post: Post }>("/api/posts", { method: "POST", body: fd });
-        setBusy(false);
-        if (!res.ok || !res.data.success) {
-            setErr(res.data.message || "Could not publish post. Your draft is preserved.");
-            return;
-        }
-        clearModal();
-        setModalOpen(false);
-        onPublished(res.data.post);
-        toast("Post published.", "success");
-    };
-
-    return (
-        <>
-            <form
-                onSubmit={handleQuickSubmit}
-                className="bg-surface rounded-2xl border border-rule shadow-card p-4 flex flex-col gap-3"
-            >
-                <div className="flex items-center gap-3">
-                    <Avatar name={user.fullName} src={user.profilePicture} size="md" />
-                    <label htmlFor="quickComposerInput" className="sr-only">
-                        Write a campus post
-                    </label>
-                    <input
-                        id="quickComposerInput"
+    const composerInner = (
+        <div
+            onDragOver={e => { e.preventDefault(); setDragging(true); }}
+            onDragLeave={() => setDragging(false)}
+            onDrop={e => {
+                e.preventDefault();
+                setDragging(false);
+                const dropped = e.dataTransfer.files?.[0];
+                if (!dropped) return;
+                if (dropped.type.startsWith("image/") || dropped.type.startsWith("video/")) {
+                    attachMedia(dropped);
+                } else {
+                    setStudyFile(dropped);
+                    setExpanded(true);
+                }
+            }}
+            className={`space-y-3 transition-colors ${dragging ? "ring-2 ring-[var(--accent-primary)] rounded-xl p-1" : ""}`}
+        >
+            <div className="flex items-start gap-3">
+                <Avatar src={user.profilePicture} name={user.fullName} size="sm" />
+                <div className="flex-1 min-w-0">
+                    <textarea
+                        rows={expanded || modalOpen ? 3 : 1}
                         value={quickText}
+                        onFocus={() => setExpanded(true)}
                         onChange={e => setQuickText(e.target.value)}
-                        maxLength={1000}
-                        placeholder={`What do you want to share today, ${firstName}?`}
-                        className="flex-1 h-[42px] px-4 rounded-xl bg-field border border-transparent focus:border-rule-strong focus:bg-surface text-sm text-ink placeholder:text-ink-muted transition-colors"
+                        placeholder={`Share an update, ${firstName}…`}
+                        className={`w-full resize-none rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/55 px-3.5 py-2.5 text-[15px] text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] focus:outline-none focus:border-[var(--accent-primary)] transition-all ${
+                            expanded || modalOpen ? "" : "overflow-hidden"
+                        }`}
                     />
                 </div>
+            </div>
 
-                <div className="flex items-center justify-between gap-2 pt-3 border-t border-rule">
-                    <div className="flex items-center gap-0.5 sm:gap-1.5 min-w-0 relative">
-                        <button
-                            type="button"
-                            onClick={() => openRich("post", "media")}
-                            className="btn-press inline-flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold text-ink-2 hover:bg-field hover:text-ink cursor-pointer"
-                        >
-                            <ImageIcon size={17} className="text-terracotta shrink-0" />
-                            <span>Photo/Video</span>
-                        </button>
-
-                        <button
-                            type="button"
-                            onClick={() => openRich("study")}
-                            className="btn-press inline-flex items-center gap-1.5 min-h-[36px] px-2.5 sm:px-3 rounded-xl text-xs font-semibold text-ink-2 hover:bg-field hover:text-ink cursor-pointer"
-                        >
-                            <FileText size={17} className="text-ochre shrink-0" />
-                            <span className="hidden sm:inline">Case Study</span>
-                            <span className="sm:hidden">Study</span>
-                        </button>
-
-                        <div className="relative">
+            {(expanded || modalOpen) && (
+                <div className="space-y-3 pl-0 sm:pl-11">
+                    {/* Post type selector */}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                            { id: "post", label: "Update" },
+                            { id: "study", label: "Case Study / Notes" },
+                            { id: "announcement", label: "Announcement" }
+                        ].map(opt => (
                             <button
+                                key={opt.id}
                                 type="button"
-                                aria-label="More post options"
-                                aria-expanded={moreMenuOpen}
-                                onClick={() => setMoreMenuOpen(o => !o)}
-                                className="btn-press inline-flex items-center justify-center w-8 h-8 rounded-xl text-ink-muted hover:bg-field hover:text-ink cursor-pointer"
-                            >
-                                <DotsThree size={20} weight="bold" />
-                            </button>
-                            {moreMenuOpen && (
-                                <div className="absolute left-0 top-[calc(100%+6px)] z-30 w-48 bg-surface border border-rule rounded-xl shadow-popover p-1.5">
-                                    <button
-                                        type="button"
-                                        onClick={() => { setMoreMenuOpen(false); onOpenEventModal(); }}
-                                        className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs font-semibold text-ink hover:bg-field text-left cursor-pointer"
-                                    >
-                                        <CalendarBlank size={15} className="text-cobalt" /> Create Event
-                                    </button>
-                                    <button
-                                        type="button"
-                                        onClick={() => openRich("announcement")}
-                                        className="flex items-center gap-2 w-full px-3 py-2 rounded-lg text-xs font-semibold text-ink hover:bg-field text-left cursor-pointer"
-                                    >
-                                        <Megaphone size={15} className="text-terracotta" /> Student Announcement
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    </div>
-
-                    <button
-                        type="submit"
-                        disabled={quickBusy}
-                        className="btn-press shrink-0 min-h-[36px] px-5 sm:px-6 rounded-xl bg-cobalt text-xs font-semibold text-surface hover:bg-cobalt-hover disabled:opacity-55 cursor-pointer"
-                    >
-                        {quickBusy ? "Posting..." : "Post"}
-                    </button>
-                </div>
-            </form>
-
-            {/* RICH COMPOSER MODAL */}
-            <ModalDialog
-                open={modalOpen}
-                onOpenChange={o => {
-                    setModalOpen(o);
-                    if (!o && !err) clearModal();
-                }}
-                title={
-                    mode === "study"
-                        ? "Share Case Study / Study Note"
-                        : mode === "announcement"
-                            ? "Student Announcement"
-                            : "Create Post"
-                }
-                description={
-                    mode === "announcement"
-                        ? "Published under your student name with a Student notice badge."
-                        : mode === "study"
-                            ? "Attach a course subject and optional PDF, DOCX, PPTX, or ZIP note to share in both the feed and Files."
-                            : undefined
-                }
-            >
-                <form onSubmit={handleRichSubmit} className="flex flex-col gap-4">
-                    {/* Mode Switcher */}
-                    <div className="flex gap-1.5 bg-field p-1 rounded-xl">
-                        {(
-                            [
-                                { id: "post", label: "Post" },
-                                { id: "study", label: "Case Study" },
-                                { id: "announcement", label: "Announcement" }
-                            ] as const
-                        ).map(tab => (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                onClick={() => setMode(tab.id)}
-                                className={`flex-1 min-h-[34px] rounded-lg text-xs font-semibold cursor-pointer transition-colors ${
-                                    mode === tab.id ? "bg-surface text-cobalt shadow-xs" : "text-ink-2 hover:text-ink"
+                                onClick={() => setPostType(opt.id as typeof postType)}
+                                className={`btn-press px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                                    postType === opt.id
+                                        ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                                        : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                                 }`}
                             >
-                                {tab.label}
+                                {opt.label}
                             </button>
                         ))}
                     </div>
 
-                    {mode === "study" && (
-                        <div>
-                            <label htmlFor="studySubjectInput" className="block text-xs font-semibold text-ink mb-1">
-                                Subject / Course Code
-                            </label>
-                            <input
-                                id="studySubjectInput"
-                                value={studySubject}
-                                onChange={e => setStudySubject(e.target.value)}
-                                maxLength={120}
-                                placeholder="e.g., CS501 · Operating Systems Case Study"
-                                className="w-full min-h-[40px] px-3.5 rounded-xl border border-rule-strong bg-surface text-sm text-ink"
-                            />
-                        </div>
+                    {postType === "study" && (
+                        <input
+                            type="text"
+                            value={studySubject}
+                            onChange={e => setStudySubject(e.target.value)}
+                            placeholder="Subject or course code (e.g. CS501 · Operating Systems)"
+                            className="w-full rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)]/50 px-3 py-2 text-xs text-[var(--ink-primary)]"
+                        />
                     )}
 
-                    <div>
-                        <div className="flex items-center justify-between mb-1">
-                            <label htmlFor="richComposerText" className="text-xs font-semibold text-ink">Message</label>
-                            <span className="font-mono text-[11px] text-ink-muted tabular-nums">{text.length} / 1000</span>
-                        </div>
-                        <textarea
-                            id="richComposerText"
-                            value={text}
-                            onChange={e => setText(e.target.value)}
-                            maxLength={1000}
-                            rows={4}
-                            placeholder="What's happening at JIS University, Agarpara?"
-                            className="w-full p-3.5 rounded-xl border border-rule-strong bg-surface text-sm text-ink resize-y"
-                        />
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                        <label className="btn-press inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border border-rule-strong bg-surface text-xs font-semibold text-ink hover:bg-field cursor-pointer">
-                            <ImageIcon size={15} className="text-terracotta" /> Photo / Video
-                            <input
-                                ref={mediaInputRef}
-                                type="file"
-                                accept="image/jpeg,image/png,image/webp,video/mp4,video/webm"
-                                hidden
-                                onChange={e => {
-                                    const f = e.target.files?.[0];
-                                    if (!f) return;
-                                    const maxBytes = f.type.startsWith("video/") ? 20 * 1024 * 1024 : 5 * 1024 * 1024;
-                                    if (f.size > maxBytes) {
-                                        setErr(f.type.startsWith("video/") ? "Video exceeds 20 MiB." : "Image exceeds 5 MiB.");
-                                        e.target.value = "";
-                                        return;
-                                    }
-                                    setErr(null);
-                                    if (mediaPreview) URL.revokeObjectURL(mediaPreview);
-                                    setMediaFile(f);
-                                    setMediaPreview(URL.createObjectURL(f));
-                                }}
-                            />
-                        </label>
-
-                        <label className="btn-press inline-flex items-center gap-1.5 min-h-[36px] px-3 rounded-xl border border-rule-strong bg-surface text-xs font-semibold text-ink hover:bg-field cursor-pointer">
-                            <Paperclip size={15} className="text-ochre" /> Attach Study File
-                            <input
-                                ref={docInputRef}
-                                type="file"
-                                accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,.txt,.csv"
-                                hidden
-                                onChange={e => {
-                                    const f = e.target.files?.[0];
-                                    if (!f) return;
-                                    if (f.size > 10 * 1024 * 1024) {
-                                        setErr("Study file exceeds 10 MiB.");
-                                        e.target.value = "";
-                                        return;
-                                    }
-                                    setErr(null);
-                                    setStudyFile(f);
-                                    if (mode === "post") setMode("study");
-                                }}
-                            />
-                        </label>
-                    </div>
-
-                    {mediaPreview && mediaFile && (
-                        <div className="relative rounded-xl overflow-hidden border border-rule bg-field">
-                            {mediaFile.type.startsWith("video/") ? (
-                                <video src={mediaPreview} controls className="w-full max-h-56 object-contain block" />
+                    {mediaPreview && (
+                        <div className="relative rounded-xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--bg-subtle)] max-h-[260px]">
+                            {mediaFile?.type.startsWith("video/") ? (
+                                <video src={mediaPreview} controls className="w-full max-h-[260px]" />
                             ) : (
-                                <img src={mediaPreview} alt="Upload preview" className="w-full max-h-56 object-cover block" />
+                                <img src={mediaPreview} alt="Upload preview" className="w-full max-h-[260px] object-cover" />
                             )}
                             <button
                                 type="button"
+                                onClick={() => attachMedia(null)}
                                 aria-label="Remove media"
-                                onClick={() => {
-                                    URL.revokeObjectURL(mediaPreview);
-                                    setMediaFile(null);
-                                    setMediaPreview(null);
-                                    if (mediaInputRef.current) mediaInputRef.current.value = "";
-                                }}
-                                className="absolute top-2 right-2 w-7 h-7 rounded-full bg-ink/75 text-white inline-flex items-center justify-center cursor-pointer"
+                                className="absolute top-2 right-2 p-1.5 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"
                             >
                                 <X size={14} />
                             </button>
@@ -368,51 +179,114 @@ export function PostComposer({
                     )}
 
                     {studyFile && (
-                        <div className="flex items-center justify-between gap-3 rounded-xl bg-field border border-rule px-3.5 py-2.5 text-xs">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <FileText size={18} className="text-cobalt shrink-0" />
-                                <div className="min-w-0">
-                                    <div className="font-semibold text-ink truncate">{studyFile.name}</div>
-                                    <div className="text-ink-muted">{formatFileSize(studyFile.size)}</div>
-                                </div>
-                            </div>
+                        <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-subtle)] text-xs">
+                            <span className="flex items-center gap-2 min-w-0">
+                                <FileText size={15} className="text-[var(--accent-primary)] shrink-0" />
+                                <span className="truncate font-medium text-[var(--ink-primary)]">{studyFile.name}</span>
+                                <span className="text-[var(--ink-muted)] shrink-0">({formatFileSize(studyFile.size)})</span>
+                            </span>
                             <button
                                 type="button"
-                                aria-label="Remove study file"
-                                onClick={() => {
-                                    setStudyFile(null);
-                                    if (docInputRef.current) docInputRef.current.value = "";
-                                }}
-                                className="text-crimson font-semibold bg-transparent border-0 cursor-pointer"
+                                onClick={() => setStudyFile(null)}
+                                aria-label="Remove attachment"
+                                className="p-1 text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
                             >
-                                Remove
+                                <X size={14} />
                             </button>
                         </div>
                     )}
+                </div>
+            )}
 
-                    {err && (
-                        <div className="rounded-xl border border-crimson/35 bg-crimson-soft px-3.5 py-2.5 text-sm text-crimson" role="alert">
-                            {err}
-                        </div>
-                    )}
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-subtle)]">
+                <div className="flex items-center gap-1 sm:gap-1.5">
+                    <button
+                        type="button"
+                        onClick={() => mediaInputRef.current?.click()}
+                        className="btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                        <ImageIcon size={15} strokeWidth={1.75} className="text-[var(--accent-primary)]" />
+                        <span>Photo / Video</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={() => docInputRef.current?.click()}
+                        className="btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                        <Paperclip size={15} strokeWidth={1.75} className="text-emerald-600 dark:text-emerald-400" />
+                        <span className="hidden sm:inline">Notes / File</span>
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onOpenEventModal}
+                        className="btn-press inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] hover:text-[var(--ink-primary)] cursor-pointer"
+                    >
+                        <Calendar size={15} strokeWidth={1.75} className="text-amber-600 dark:text-amber-400" />
+                        <span className="hidden sm:inline">Event</span>
+                    </button>
+                </div>
 
-                    <div className="flex justify-end gap-2.5 pt-2">
+                <div className="flex items-center gap-2">
+                    {expanded && !modalOpen && (
                         <button
                             type="button"
-                            onClick={() => { clearModal(); setModalOpen(false); }}
-                            className="btn-press min-h-[40px] px-4 rounded-xl border border-rule-strong bg-surface text-sm font-semibold text-ink cursor-pointer"
+                            onClick={resetComposer}
+                            className="px-3 py-1.5 rounded-xl text-xs font-medium text-[var(--ink-muted)] hover:text-[var(--ink-primary)] cursor-pointer"
                         >
                             Cancel
                         </button>
-                        <button
-                            type="submit"
-                            disabled={busy}
-                            className="btn-press min-h-[40px] px-5 rounded-xl bg-cobalt text-sm font-semibold text-surface hover:bg-cobalt-hover disabled:opacity-55 cursor-pointer"
-                        >
-                            {busy ? "Publishing..." : "Publish"}
-                        </button>
-                    </div>
-                </form>
+                    )}
+                    <button
+                        type="button"
+                        disabled={quickBusy || (!quickText.trim() && !mediaFile && !studyFile)}
+                        onClick={() => handlePublish()}
+                        className="btn-press min-h-[36px] px-4 rounded-xl bg-[var(--accent-primary)] text-white text-xs font-semibold hover:bg-[var(--accent-hover)] disabled:opacity-45 cursor-pointer"
+                    >
+                        {quickBusy ? "Posting…" : postType === "announcement" ? (
+                            <span className="inline-flex items-center gap-1.5"><Megaphone size={13} /> Announce</span>
+                        ) : "Post"}
+                    </button>
+                </div>
+            </div>
+
+            <input
+                ref={mediaInputRef}
+                type="file"
+                accept="image/*,video/*"
+                className="hidden"
+                onChange={e => attachMedia(e.target.files?.[0] || null)}
+            />
+            <input
+                ref={docInputRef}
+                type="file"
+                accept=".pdf,.doc,.docx,.ppt,.pptx,.txt,.md,.zip"
+                className="hidden"
+                onChange={e => {
+                    const f = e.target.files?.[0] || null;
+                    setStudyFile(f);
+                    if (f) {
+                        setPostType("study");
+                        setExpanded(true);
+                    }
+                }}
+            />
+        </div>
+    );
+
+    return (
+        <>
+            <section className="jis-card rounded-2xl p-4">
+                {composerInner}
+            </section>
+
+            <ModalDialog
+                open={modalOpen}
+                onOpenChange={setModalOpen}
+                title="Create Campus Post"
+                description="Share an update, study note, or campus announcement."
+                maxWidth="max-w-[560px]"
+            >
+                {composerInner}
             </ModalDialog>
         </>
     );

@@ -1437,9 +1437,10 @@ module.exports = function attachSocialRoutes(app, ctx) {
             `).all(like, like, like);
 
             const clubs = db.prepare(`
-                SELECT id, name, description
+                SELECT id, name, description, category
                 FROM clubs
-                WHERE lower(name) LIKE ? OR lower(COALESCE(description,'')) LIKE ?
+                WHERE status = 'approved'
+                  AND (lower(name) LIKE ? OR lower(COALESCE(description,'')) LIKE ?)
                 ORDER BY name ASC
                 LIMIT 5
             `).all(like, like);

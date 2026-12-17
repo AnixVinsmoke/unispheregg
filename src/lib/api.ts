@@ -42,6 +42,17 @@ export async function api<T = Record<string, unknown>>(
     };
 }
 
+export async function apiJson<T = Record<string, unknown>>(
+    url: string,
+    options: Omit<RequestInit, "body"> & { body?: unknown } = {}
+): Promise<T & { success?: boolean; message?: string; code?: string }> {
+    const res = await api<T>(url, options);
+    if (!res.ok || res.data?.success === false) {
+        throw new Error(res.data?.message || `Request failed (${res.status})`);
+    }
+    return res.data;
+}
+
 export function prefersReducedMotion(): boolean {
     if (typeof window === "undefined") return false;
     if (document.documentElement.dataset.reducedMotion === "true") return true;

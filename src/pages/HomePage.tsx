@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { ArrowRight, ArrowUpRight, MapPin } from "@phosphor-icons/react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { api, formatEventDateParts, parseEventLocalDate } from "../lib/api";
 import { useSession } from "../lib/useSession";
+import { useTheme } from "../lib/useTheme";
 import type { CampusEvent, Club } from "../lib/types";
 import { BrandMark, ToastProvider } from "../components/ui";
 import { CampusChronicle } from "../components/CampusChronicle";
@@ -11,6 +13,8 @@ import { UniversityReviews } from "../components/UniversityReviews";
 
 function HomeContent() {
     const { status, user } = useSession();
+    const { mode, resolved, cycleMode } = useTheme();
+    const ThemeIcon = mode === "system" ? Monitor : resolved === "dark" ? Moon : Sun;
     const [events, setEvents] = useState<CampusEvent[]>([]);
     const [clubs, setClubs] = useState<Club[]>([]);
     const heroRef = useRef<HTMLElement | null>(null);
@@ -93,6 +97,15 @@ function HomeContent() {
 
                     {/* Stable session-aware header actions (no guest flash while loading) */}
                     <div className="flex items-center gap-2 min-w-[124px] justify-end">
+                        <button
+                            type="button"
+                            onClick={cycleMode}
+                            title={`Theme: ${mode}`}
+                            aria-label={`Switch theme (current: ${mode})`}
+                            className="btn-press w-9 h-9 rounded-xl border border-rule bg-surface text-ink-2 hover:text-ink hover:bg-field inline-flex items-center justify-center cursor-pointer"
+                        >
+                            <ThemeIcon size={16} />
+                        </button>
                         {status === "loading" ? (
                             <span className="w-28 h-9 rounded-xl bg-field animate-pulse" aria-hidden="true" />
                         ) : user ? (
@@ -107,7 +120,7 @@ function HomeContent() {
                                 )}
                                 <a
                                     href="/campus.html"
-                                    className="btn-press inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-cobalt text-sm font-semibold text-surface no-underline hover:bg-cobalt-hover"
+                                    className="btn-press inline-flex items-center gap-1.5 min-h-[38px] px-4 rounded-xl bg-cobalt text-sm font-semibold text-white no-underline hover:bg-cobalt-hover"
                                 >
                                     <span>Open Campus</span>
                                     <ArrowRight size={15} />
@@ -123,7 +136,7 @@ function HomeContent() {
                                 </a>
                                 <a
                                     href="/auth/signup.html"
-                                    className="btn-press inline-flex items-center min-h-[38px] px-4 rounded-xl bg-cobalt text-sm font-semibold text-surface no-underline hover:bg-cobalt-hover"
+                                    className="btn-press inline-flex items-center min-h-[38px] px-4 rounded-xl bg-cobalt text-sm font-semibold text-white no-underline hover:bg-cobalt-hover"
                                 >
                                     Join Campus
                                 </a>
@@ -135,15 +148,24 @@ function HomeContent() {
 
             <main id="mainContent">
                 {/* STUDENT PUBLICATION COVER HERO */}
-                <section ref={heroRef} className="border-b border-rule pt-10 pb-14 lg:pt-14 lg:pb-20 bg-surface">
+                <section ref={heroRef} className="relative border-b border-rule pt-10 pb-14 lg:pt-14 lg:pb-20 bg-surface jis-dot-bg">
                     <div className="max-w-[1320px] mx-auto px-5 sm:px-6 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-                        <div className="lg:col-span-6 order-2 lg:order-1 flex flex-col gap-6">
+                        <div className="lg:col-span-6 order-2 lg:order-1 flex flex-col gap-5">
+                            <div data-hero-text className="inline-flex items-center gap-2 self-start px-3 py-1 rounded-full border border-rule bg-surface shadow-xs">
+                                <span className="w-2 h-2 rounded-full bg-[#C8F558] ring-2 ring-[#C8F558]/40" />
+                                <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-2">
+                                    JIS University · Agarpara
+                                </span>
+                            </div>
+
                             <h1
                                 data-hero-text
-                                className="font-serif text-[2.75rem] sm:text-[3.85rem] lg:text-[4.85rem] font-normal leading-[0.97] tracking-[-0.03em] text-ink m-0"
+                                className="font-display text-[2.75rem] sm:text-[3.85rem] lg:text-[4.65rem] font-bold leading-[0.96] tracking-[-0.04em] text-ink m-0"
                             >
                                 Life at Agarpara,{" "}
-                                <em className="italic text-terracotta">in student hands.</em>
+                                <em className="not-italic text-transparent bg-clip-text bg-gradient-to-r from-[#5B4BFF] via-[#EC4899] to-[#FF5C35]">
+                                    in student hands.
+                                </em>
                             </h1>
 
                             <p
@@ -157,7 +179,7 @@ function HomeContent() {
                                 {status === "authenticated" && user ? (
                                     <a
                                         href="/campus.html"
-                                        className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-cobalt text-sm font-semibold text-surface no-underline hover:bg-cobalt-hover"
+                                        className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-cobalt text-sm font-semibold text-white no-underline hover:bg-cobalt-hover"
                                     >
                                         <span>Open JIS Campus</span>
                                         <ArrowRight size={16} />
@@ -165,7 +187,7 @@ function HomeContent() {
                                 ) : (
                                     <a
                                         href="/auth/signup.html"
-                                        className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-cobalt text-sm font-semibold text-surface no-underline hover:bg-cobalt-hover"
+                                        className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-cobalt text-sm font-semibold text-white no-underline hover:bg-cobalt-hover"
                                     >
                                         <span>Join with Student ID</span>
                                         <ArrowRight size={16} />

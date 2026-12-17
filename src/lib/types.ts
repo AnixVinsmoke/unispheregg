@@ -272,15 +272,119 @@ export interface CampusEvent {
     going: boolean;
 }
 
+export type FeedFilter = "recent" | "following" | "announcements" | "study";
+
 export interface Club {
     id: number;
     name: string;
     description: string | null;
+    category?: string | null;
+    accent_color?: string | null;
+    status?: "pending" | "approved" | "rejected";
+    members_can_post?: boolean;
     created_by: number;
     creator_name: string | null;
+    creator_department?: string | null;
+    creator_picture?: string | null;
     created_at: string;
     member_count: number;
+    pending_request_count?: number;
+    channel_count?: number;
+    post_count?: number;
     joined: boolean;
+    my_membership_status?: "approved" | "pending" | null;
+    my_role?: "creator" | "member" | null;
+    is_creator?: boolean;
+}
+
+export interface ClubMember {
+    id: number;
+    full_name: string | null;
+    department: string | null;
+    course: string | null;
+    semester: string | null;
+    profile_picture: string | null;
+    role: "creator" | "member";
+    status: "approved" | "pending";
+    joined_at: string;
+}
+
+export interface ClubJoinRequest {
+    id: number;
+    full_name: string | null;
+    department: string | null;
+    course: string | null;
+    semester: string | null;
+    profile_picture: string | null;
+    requested_at: string;
+}
+
+export interface ClubChannel {
+    id: number;
+    club_id: number;
+    name: string;
+    description: string | null;
+    posting_mode: "creator_only" | "all_members";
+    created_by: number;
+    created_at: string;
+    message_count?: number;
+    last_message?: string | null;
+}
+
+export interface ClubChannelMessage {
+    id: number;
+    channel_id: number;
+    sender_id: number;
+    content: string;
+    created_at: string;
+    sender_name: string | null;
+    sender_picture: string | null;
+    sender_department: string | null;
+}
+
+export interface ClubPost {
+    id: number;
+    club_id: number;
+    author_id: number;
+    content: string;
+    image_url: string | null;
+    visibility: "public" | "members";
+    pinned: boolean;
+    created_at: string;
+    updated_at: string;
+    author_name: string | null;
+    author_department: string | null;
+    author_picture: string | null;
+    like_count: number;
+    comment_count: number;
+    liked_by_me: boolean;
+}
+
+export interface ClubPostComment {
+    id: number;
+    club_post_id: number;
+    user_id: number;
+    content: string;
+    created_at: string;
+    full_name: string | null;
+    department: string | null;
+    profile_picture: string | null;
+}
+
+export interface AdminClubRow {
+    id: number;
+    name: string;
+    description: string | null;
+    category: string | null;
+    accent_color: string | null;
+    status: "pending" | "approved" | "rejected";
+    created_by: number;
+    creator_name: string | null;
+    creator_email: string | null;
+    creator_department: string | null;
+    member_count: number;
+    channel_count: number;
+    created_at: string;
 }
 
 export interface LostFoundItem {

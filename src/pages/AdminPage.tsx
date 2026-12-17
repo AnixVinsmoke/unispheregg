@@ -1,21 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, ArrowsClockwise, SignOut, Star } from "@phosphor-icons/react";
+import { Monitor, Moon, Sun } from "lucide-react";
 import { api, formatRelativeTime } from "../lib/api";
-import type { AdminReviewRow, AdminUserRow } from "../lib/types";
+import { useTheme } from "../lib/useTheme";
+import type { AdminClubRow, AdminReviewRow, AdminUserRow } from "../lib/types";
 import { Avatar, Badge, BrandMark, ConfirmDialog, ToastProvider, useToast } from "../components/ui";
 
-type AdminTab = "pending" | "students" | "reviews" | "reports";
+type AdminTab = "pending" | "students" | "clubs" | "reviews" | "reports";
 
 function AdminContent() {
     const { toast } = useToast();
+    const { mode, resolved, cycleMode } = useTheme();
+    const ThemeIcon = mode === "system" ? Monitor : resolved === "dark" ? Moon : Sun;
     const [tab, setTab] = useState<AdminTab>(() => {
         const h = (window.location.hash || "").replace("#", "");
-        return ["pending", "students", "reviews", "reports"].includes(h) ? (h as AdminTab) : "pending";
+        return ["pending", "students", "clubs", "reviews", "reports"].includes(h) ? (h as AdminTab) : "pending";
     });
 
     const [users, setUsers] = useState<AdminUserRow[]>([]);
     const [pendingUsers, setPendingUsers] = useState<AdminUserRow[]>([]);
     const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 });
+    const [adminClubs, setAdminClubs] = useState<AdminClubRow[]>([]);
+    const [clubCounts, setClubCounts] = useState({ pending: 0, approved: 0, rejected: 0 });
+    const [clubStatusFilter, setClubStatusFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
     const [reviews, setReviews] = useState<AdminReviewRow[]>([]);
     const [reports, setReports] = useState<Record<string, unknown> | null>(null);
 
@@ -33,9 +40,10 @@ function AdminContent() {
     }>({ open: false, title: "", message: "", confirmLabel: "Confirm", danger: false, onConfirm: () => {} });
 
     const loadAll = useCallback(async () => {
-        const [uRes, rRes] = await Promise.all([
+        const [uRes, rRes, cRes] = await Promise.all([
             api<{ users: AdminUserRow[]; pendingUsers: AdminUserRow[]; stats: typeof stats }>("/api/admin/users"),
-            api<{ reviews: AdminReviewRow[] }>("/api/admin/reviews")
+            api<{ reviews: AdminReviewRow[] }>("/api/admin/reviews"),
+            api<{ clubs: AdminClubRow[]; counts: typeof clubCounts }>(`/api/admin/clubs?status=${clubStatusFilter}`)
         ]);
         if (uRes.status === 401 || uRes.status === 403) {
             window.location.href = "/auth/login.html?next=%2Fadmin%2Fadmin.html";
@@ -49,7 +57,25 @@ function AdminContent() {
         if (rRes.ok && rRes.data.success) {
             setReviews(rRes.data.reviews || []);
         }
-    }, []);
+        if (cRes.ok && cRes.data.success) {
+            setAdminClubs(cRes.data.clubs || []);
+            setClubCounts(cRes.data.counts || { pending: 0, approved: 0, rejected: 0 });
+        }
+    }, [clubStatusFilter]);
+
+    const handleClubStatus = async (c: AdminClubRow, status: "approved" | "rejected") => {
+        const res = await api(`/api/admin/clubs/${c.id}/status`, {
+            method: "PATCH",
+            body: { status }
+        });
+        if (res.ok && res.data.success) {
+            toast(`Club "${c.name}" ${status}.`, "success");
+            await loadAll();
+            if (tab === "reports") await loadReports();
+        } else {
+            toast(res.data.message || "Could not update club status.", "error");
+        }
+    };
 
     const loadReports = useCallback(async () => {
         const res = await api<Record<string, unknown>>("/api/admin/reports");
@@ -229,6 +255,18 @@ function AdminContent() {
                     </button>
                     <button
                         type="button"
+                        onClick={() => switchTab("clubs")}
+                        className={`btn-press flex items-center justify-between gap-2 min-h-[40px] px-3 rounded-md text-sm font-semibold whitespace-nowrap cursor-pointer ${
+                            tab === "clubs" ? "bg-cobalt text-surface" : "text-ink-2 hover:bg-paper-warm"
+                        }`}
+                    >
+                        <span>Clubs Queue</span>
+                        {clubCounts.pending > 0 && (
+                            <span className="font-mono text-xs px-1.5 py-0.5 rounded bg-ochre text-surface tabular-nums">{clubCounts.pending}</span>
+                        )}
+                    </button>
+                    <button
+                        type="button"
                         onClick={() => switchTab("reviews")}
                         className={`btn-press flex items-center justify-between gap-2 min-h-[40px] px-3 rounded-md text-sm font-semibold whitespace-nowrap cursor-pointer ${
                             tab === "reviews" ? "bg-cobalt text-surface" : "text-ink-2 hover:bg-paper-warm"
@@ -251,6 +289,13 @@ function AdminContent() {
                 </nav>
 
                 <div className="hidden lg:flex flex-col gap-2 mt-auto pt-4 border-t border-rule">
+                    <button
+                        type="button"
+                        onClick={cycleMode}
+                        className="btn-press inline-flex items-center justify-center gap-1.5 min-h-[38px] rounded-md border border-rule-strong bg-paper text-xs font-semibold text-ink hover:bg-paper-warm cursor-pointer"
+                    >
+                        <ThemeIcon size={14} /> Theme: {mode}
+                    </button>
                     <a
                         href="/campus.html"
                         className="btn-press inline-flex items-center justify-center gap-1.5 min-h-[40px] rounded-md border border-rule-strong bg-paper text-xs font-semibold text-ink no-underline hover:bg-paper-warm"
@@ -369,6 +414,90 @@ function AdminContent() {
                             ) : (
                                 <div className="bg-surface border border-dashed border-rule-strong rounded-xl p-8 text-center text-sm text-ink-2">
                                     No matching accounts.
+                                </div>
+                            )}
+                        </div>
+                    </section>
+                )}
+
+                {/* CLUBS QUEUE TAB */}
+                {tab === "clubs" && (
+                    <section className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <h1 className="font-display text-2xl font-semibold m-0">Campus Clubs Moderation</h1>
+                                <p className="text-sm text-ink-2 m-0 mt-0.5">
+                                    Approve student-proposed clubs so they appear in the directory and unlock sub-group chats.
+                                </p>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                                {(["pending", "approved", "rejected", "all"] as const).map(st => (
+                                    <button
+                                        key={st}
+                                        type="button"
+                                        onClick={() => setClubStatusFilter(st)}
+                                        className={`btn-press px-3 py-1.5 rounded-md text-xs font-semibold capitalize cursor-pointer ${
+                                            clubStatusFilter === st
+                                                ? "bg-cobalt text-surface"
+                                                : "border border-rule bg-surface text-ink-2 hover:text-ink"
+                                        }`}
+                                    >
+                                        {st}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div className="flex flex-col gap-3">
+                            {adminClubs.length > 0 ? (
+                                adminClubs.map(c => (
+                                    <article key={c.id} className="bg-surface border border-rule rounded-xl p-5 flex flex-wrap items-start justify-between gap-4">
+                                        <div className="min-w-0 flex-1">
+                                            <div className="flex items-center gap-2 flex-wrap">
+                                                <span
+                                                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-white text-[11px] font-bold"
+                                                    style={{ backgroundColor: c.accent_color || "#5849E8" }}
+                                                >
+                                                    {c.name.slice(0, 2).toUpperCase()}
+                                                </span>
+                                                <h3 className="font-display text-lg font-semibold m-0 text-ink">{c.name}</h3>
+                                                <Badge tone={c.status === "approved" ? "forest" : c.status === "rejected" ? "crimson" : "ochre"}>
+                                                    {c.status}
+                                                </Badge>
+                                                <Badge tone="neutral">{c.category || "General"}</Badge>
+                                            </div>
+                                            {c.description && (
+                                                <p className="text-sm text-ink-2 mt-2 mb-0">{c.description}</p>
+                                            )}
+                                            <p className="font-mono text-xs text-ink-2 mt-2 mb-0">
+                                                Proposed by {c.creator_name || c.creator_email || "Student"} ({c.creator_department || "—"}) · {formatRelativeTime(c.created_at)}
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            {c.status !== "approved" && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleClubStatus(c, "approved")}
+                                                    className="btn-press min-h-[38px] px-3.5 rounded-md bg-cobalt text-xs font-semibold text-surface hover:bg-cobalt-hover cursor-pointer"
+                                                >
+                                                    Approve Club
+                                                </button>
+                                            )}
+                                            {c.status !== "rejected" && (
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleClubStatus(c, "rejected")}
+                                                    className="btn-press min-h-[38px] px-3.5 rounded-md border border-crimson/30 bg-crimson-soft text-xs font-semibold text-crimson cursor-pointer"
+                                                >
+                                                    Decline
+                                                </button>
+                                            )}
+                                        </div>
+                                    </article>
+                                ))
+                            ) : (
+                                <div className="bg-surface border border-dashed border-rule-strong rounded-xl p-8 text-center text-sm text-ink-2">
+                                    No clubs in this queue.
                                 </div>
                             )}
                         </div>

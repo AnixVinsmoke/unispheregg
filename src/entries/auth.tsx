@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "../styles/globals.css";
+import { ThemeProvider } from "../lib/useTheme";
 import { LoginPage, ProfileSetupPage, SignupPage, VerifyPage } from "../pages/AuthPages";
 
 const el = document.getElementById("root")!;
@@ -17,6 +18,8 @@ const Component =
 
 createRoot(el).render(
     <StrictMode>
-        <Component />
+        <ThemeProvider>
+            <Component />
+        </ThemeProvider>
     </StrictMode>
 );

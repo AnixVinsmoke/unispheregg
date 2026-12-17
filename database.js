@@ -1,7 +1,7 @@
 const path = require("path");
 const Database = require("better-sqlite3");
 
-const dbPath = process.env.DB_PATH || path.join(__dirname, "jiscampus.db");
+const dbPath = process.env.DB_PATH || (process.env.VERCEL ? path.join("/tmp", "jiscampus.db") : path.join(__dirname, "jiscampus.db"));
 const db = new Database(dbPath);
 
 db.pragma("journal_mode = WAL");
@@ -171,6 +171,15 @@ addColumnIfMissing("posts", "attachment_mime", "TEXT");
 addColumnIfMissing("posts", "study_subject", "TEXT");
 addColumnIfMissing("posts", "share_count", "INTEGER DEFAULT 0");
 addColumnIfMissing("posts", "edited_at", "DATETIME");
+
+addColumnIfMissing("clubs", "status", "TEXT NOT NULL DEFAULT 'approved'");
+addColumnIfMissing("clubs", "category", "TEXT DEFAULT 'General'");
+addColumnIfMissing("clubs", "accent_color", "TEXT DEFAULT '#5849E8'");
+addColumnIfMissing("clubs", "members_can_post", "INTEGER DEFAULT 0");
+addColumnIfMissing("clubs", "updated_at", "DATETIME");
+
+addColumnIfMissing("club_members", "role", "TEXT NOT NULL DEFAULT 'member'");
+addColumnIfMissing("club_members", "status", "TEXT NOT NULL DEFAULT 'approved'");
 
 db.exec(`
     CREATE TABLE IF NOT EXISTS sessions (
@@ -364,6 +373,72 @@ db.exec(`
             ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS club_channels (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        club_id INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT DEFAULT '',
+        posting_mode TEXT NOT NULL DEFAULT 'all_members' CHECK (posting_mode IN ('creator_only', 'all_members')),
+        created_by INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (club_id) REFERENCES clubs(id)
+            ON DELETE CASCADE,
+        FOREIGN KEY (created_by) REFERENCES users(id)
+            ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS club_channel_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel_id INTEGER NOT NULL,
+        sender_id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (channel_id) REFERENCES club_channels(id)
+            ON DELETE CASCADE,
+        FOREIGN KEY (sender_id) REFERENCES users(id)
+            ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS club_posts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        club_id INTEGER NOT NULL,
+        author_id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        image_url TEXT,
+        visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'members')),
+        pinned INTEGER NOT NULL DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (club_id) REFERENCES clubs(id)
+            ON DELETE CASCADE,
+        FOREIGN KEY (author_id) REFERENCES users(id)
+            ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS club_post_likes (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        club_post_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE (club_post_id, user_id),
+        FOREIGN KEY (club_post_id) REFERENCES club_posts(id)
+            ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+            ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS club_post_comments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        club_post_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        content TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (club_post_id) REFERENCES club_posts(id)
+            ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+            ON DELETE CASCADE
+    );
+
     CREATE INDEX IF NOT EXISTS idx_posts_user_id ON posts(user_id);
     CREATE INDEX IF NOT EXISTS idx_posts_created_at ON posts(created_at);
     CREATE INDEX IF NOT EXISTS idx_post_likes_post_id ON post_likes(post_id);
@@ -386,6 +461,13 @@ db.exec(`
     CREATE INDEX IF NOT EXISTS idx_stories_expires ON stories(expires_at, user_id);
     CREATE INDEX IF NOT EXISTS idx_campus_files_created ON campus_files(created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_marketplace_status ON marketplace_listings(status, category, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_clubs_status ON clubs(status, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_club_members_lookup ON club_members(club_id, status, user_id);
+    CREATE INDEX IF NOT EXISTS idx_club_channels_club ON club_channels(club_id, id);
+    CREATE INDEX IF NOT EXISTS idx_club_channel_msgs ON club_channel_messages(channel_id, id);
+    CREATE INDEX IF NOT EXISTS idx_club_posts_club ON club_posts(club_id, pinned DESC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_club_post_likes_post ON club_post_likes(club_post_id);
+    CREATE INDEX IF NOT EXISTS idx_club_post_comments_post ON club_post_comments(club_post_id);
 `);
 
 module.exports = db;
