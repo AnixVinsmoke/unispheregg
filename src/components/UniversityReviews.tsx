@@ -134,7 +134,7 @@ export function UniversityReviews({ user }: { user: User | null }) {
             return;
         }
         if (!publicConsent) {
-            setFormError("Please confirm consent to display your review publicly on JIS Campus.");
+            setFormError("Please confirm consent to display your review publicly on Unisphere.");
             return;
         }
         setSubmitting(true);
@@ -178,7 +178,7 @@ export function UniversityReviews({ user }: { user: User | null }) {
                             Student perspectives on JIS University, Agarpara.
                         </h2>
                         <p className="text-ink-2 text-base mt-3 mb-0">
-                            Moderated first-party reviews written by verified JIS Campus students — kept separate from external Google listings.
+                            Moderated first-party reviews written by verified Unisphere students — kept separate from external Google listings.
                         </p>
                     </div>
 
@@ -348,7 +348,7 @@ export function UniversityReviews({ user }: { user: User | null }) {
                                 className="mt-1 w-4 h-4 accent-cobalt shrink-0"
                             />
                             <span>
-                                I consent to publish this review publicly on JIS Campus with only my first name and department/course (my email and Student ID stay private). Reviews are moderated before appearing.
+                                I consent to publish this review publicly on Unisphere with only my first name and department/course (my email and Student ID stay private). Reviews are moderated before appearing.
                             </span>
                         </label>
 
@@ -446,7 +446,7 @@ export function UniversityReviews({ user }: { user: User | null }) {
                                     Google listing summary · {googlePlaces.name}
                                 </h3>
                                 <p className="text-xs text-ink-muted mt-1 mb-0">
-                                    Google rating ({googlePlaces.rating ?? "—"} / 5 across {googlePlaces.userRatingCount} Google ratings) — displayed separately from JIS Campus student reviews.
+                                    Google rating ({googlePlaces.rating ?? "—"} / 5 across {googlePlaces.userRatingCount} Google ratings) — displayed separately from Unisphere student reviews.
                                 </p>
                             </div>
                             <a
@@ -466,7 +466,7 @@ export function UniversityReviews({ user }: { user: User | null }) {
                 open={confirmWithdraw}
                 onOpenChange={setConfirmWithdraw}
                 title="Withdraw your review?"
-                message="Your review will be removed immediately from JIS Campus and from moderation."
+                message="Your review will be removed immediately from Unisphere and from moderation."
                 confirmLabel="Withdraw review"
                 danger
                 onConfirm={handleWithdraw}

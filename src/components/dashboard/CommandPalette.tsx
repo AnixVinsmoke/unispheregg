@@ -300,7 +300,7 @@ export function CommandPalette({
                     aria-label="Global campus search and command palette"
                     className="fixed top-[10vh] left-1/2 -translate-x-1/2 z-[121] w-[min(600px,calc(100vw-24px))] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-[var(--shadow-float)] overflow-hidden"
                 >
-                    <Dialog.Title className="sr-only">Search JIS Campus</Dialog.Title>
+                    <Dialog.Title className="sr-only">Search Unisphere</Dialog.Title>
                     <Dialog.Description className="sr-only">
                         Search students, posts, clubs, events, or jump to any section.
                     </Dialog.Description>
@@ -347,7 +347,7 @@ export function CommandPalette({
 
                     <div className="max-h-[58dvh] overflow-y-auto p-2">
                         {loading && (
-                            <div className="py-8 text-center text-sm text-[var(--ink-muted)]">Searching JIS Campus…</div>
+                            <div className="py-8 text-center text-sm text-[var(--ink-muted)]">Searching Unisphere…</div>
                         )}
                         {!loading && items.length === 0 && (
                             <div className="py-10 text-center">
@@ -395,7 +395,7 @@ export function CommandPalette({
 
                     <div className="hidden sm:flex items-center justify-between px-4 py-2 border-t border-[var(--border-subtle)] bg-[var(--bg-subtle)]/40 text-[11px] text-[var(--ink-muted)]">
                         <span>Use ↑↓ to navigate · Enter to open</span>
-                        <span>JIS Campus Search</span>
+                        <span>Unisphere Search</span>
                     </div>
                 </Dialog.Content>
             </Dialog.Portal>

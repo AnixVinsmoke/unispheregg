@@ -46,7 +46,7 @@ export function InnerRightColumn({
                 ? ` + ${completion.missingFields.length - 1} more`
                 : ""
         }`
-        : "Your JIS Campus profile is complete";
+        : "Your Unisphere profile is complete";
 
     const showingIncoming = incomingRequests.length > 0;
     const requestList = showingIncoming ? incomingRequests.slice(0, 3) : suggestions.slice(0, 3);

@@ -42,7 +42,7 @@ function AuthShell({
                             href="/index.html"
                             className="inline-flex items-center gap-2 min-h-[40px] px-4 rounded-full bg-paper/92 text-ink text-xs font-semibold no-underline border border-rule backdrop-blur-sm hover:bg-paper"
                         >
-                            <ArrowLeft size={15} /> Back to JIS Campus
+                            <ArrowLeft size={15} /> Back to Unisphere
                         </a>
                     </div>
                     <div className="relative z-10 text-surface max-w-md">
@@ -260,7 +260,7 @@ export function LoginPage() {
             image="/assets/campus-1-1400.jpg"
             imageCaption="Welcome back to 81 Nilgunj Road."
             title={recoveryOpen ? "Reset password" : "Sign in"}
-            subtitle={recoveryOpen ? "We'll send a 6-digit recovery code to your registered email." : "Access the verified JIS Campus student network."}
+            subtitle={recoveryOpen ? "We'll send a 6-digit recovery code to your registered email." : "Access the verified Unisphere student network."}
         >
             {!recoveryOpen ? (
                 <>
@@ -322,7 +322,7 @@ export function LoginPage() {
                     </form>
 
                     <div className="pt-4 border-t border-rule text-sm text-ink-2 text-center">
-                        New to JIS Campus?{" "}
+                        New to Unisphere?{" "}
                         <a href="/auth/signup.html" className="font-semibold text-cobalt no-underline hover:underline">
                             Create an account
                         </a>
@@ -632,7 +632,7 @@ export function ProfileSetupPage() {
                 <div className="bg-surface border border-rule rounded-xl p-6 flex flex-col gap-4">
                     <h2 className="font-serif text-2xl font-normal m-0 text-ink">Application submitted</h2>
                     <p className="text-sm text-ink-2 m-0 leading-relaxed">
-                        Your email is verified and your profile is complete. A JIS Campus administrator will review and approve your account before you can enter.
+                        Your email is verified and your profile is complete. An Unisphere administrator will review and approve your account before you can enter.
                     </p>
                     <div className="flex flex-wrap gap-2.5">
                         <a href="/index.html" className="btn-press inline-flex items-center min-h-[42px] px-4 rounded-md bg-cobalt text-sm font-semibold text-surface no-underline">Return Home</a>

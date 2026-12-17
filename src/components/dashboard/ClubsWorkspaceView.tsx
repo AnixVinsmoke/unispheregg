@@ -1420,7 +1420,7 @@ export function ClubsWorkspaceView({
                 open={proposeOpen}
                 onOpenChange={setProposeOpen}
                 title="Propose a Campus Club"
-                description="Your club will be reviewed by JIS Campus admins. Once approved, you can manage members, sub-group chats, and showcase posts."
+                description="Your club will be reviewed by Unisphere admins. Once approved, you can manage members, sub-group chats, and showcase posts."
                 maxWidth="max-w-[480px]"
             >
                 <form onSubmit={handleProposeClub} className="space-y-3.5">

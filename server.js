@@ -624,7 +624,7 @@ async function sendMail({ to, subject, text }) {
         return record;
     }
     return smtpTransporter.sendMail({
-        from: `"JIS Campus" <${process.env.EMAIL_USER}>`,
+        from: `"Unisphere" <${process.env.EMAIL_USER}>`,
         to,
         subject,
         text
@@ -718,6 +718,14 @@ app.get("/favicon.svg", (_req, res) => {
     res.sendFile(target);
 });
 
+app.get("/unisphere-logo.png", (_req, res) => {
+    const distLogo = path.join(DIST_DIR, "unisphere-logo.png");
+    const pubLogo = path.join(__dirname, "public", "unisphere-logo.png");
+    const target = fs.existsSync(distLogo) ? distLogo : pubLogo;
+    if (!fs.existsSync(target)) return res.status(404).end();
+    res.sendFile(target);
+});
+
 // Explicit static directories
 app.use("/app-assets", express.static(path.join(DIST_DIR, "app-assets"), { maxAge: "30d" }));
 app.use("/assets", express.static(path.join(__dirname, "assets"), { maxAge: "7d" }));
@@ -751,7 +759,7 @@ function checkSendLimit(store, email, maxSends, windowMs, cooldownMs) {
 ===================================================== */
 
 app.get("/api/test", (_req, res) => {
-    res.json({ success: true, message: "JIS Campus backend is working!" });
+    res.json({ success: true, message: "Unisphere backend is working!" });
 });
 
 /* =====================================================
@@ -871,9 +879,9 @@ app.post("/api/send-otp", async (req, res) => {
     try {
         await sendMail({
             to: email,
-            subject: "JIS Campus — Email Verification Code",
+            subject: "Unisphere — Email Verification Code",
             text:
-                `Your JIS Campus (JIS University, Agarpara) verification code is ${otp}.\n\n` +
+                `Your Unisphere (JIS University, Agarpara) verification code is ${otp}.\n\n` +
                 `This code expires in 5 minutes.\n\n` +
                 `If you did not request this code, you can ignore this email.`
         });
@@ -1155,9 +1163,9 @@ app.post("/api/forgot-password", async (req, res) => {
     try {
         await sendMail({
             to: user.email,
-            subject: "JIS Campus — Password Reset Code",
+            subject: "Unisphere — Password Reset Code",
             text:
-                `Your JIS Campus password reset code is ${code}.\n\n` +
+                `Your Unisphere password reset code is ${code}.\n\n` +
                 `This code expires in 15 minutes and can only be used once.\n\n` +
                 `If you did not request a password reset, you can safely ignore this email.`
         });
@@ -2759,7 +2767,7 @@ function handleUpsertReview(req, res) {
         if (!publicConsent) {
             return res.status(400).json({
                 success: false,
-                message: "Please confirm consent to display your review publicly on JIS Campus."
+                message: "Please confirm consent to display your review publicly on Unisphere."
             });
         }
 
@@ -2900,7 +2908,7 @@ function startServer(port = PORT) {
     const server = app.listen(port, () => {
         const addr = server.address();
         const activePort = typeof addr === "object" && addr ? addr.port : port;
-        console.log(`JIS Campus server running at http://localhost:${activePort}`);
+        console.log(`Unisphere server running at http://localhost:${activePort}`);
     });
     server.on("error", (error) => {
         console.error("Server error:", error.message);

@@ -628,7 +628,7 @@ export function SettingsModal({
                         onChange={e => setPrefs(p => ({ ...p, visibility: e.target.value as "campus" | "friends" }))}
                         className="w-full min-h-[40px] px-3 rounded-xl border border-rule-strong bg-surface text-sm"
                     >
-                        <option value="campus">All approved JIS Campus students</option>
+                        <option value="campus">All approved Unisphere students</option>
                         <option value="friends">Connected friends only</option>
                     </select>
                 </div>
@@ -643,7 +643,7 @@ export function SettingsModal({
                         onChange={e => setPrefs(p => ({ ...p, messages: e.target.value as "campus" | "friends" }))}
                         className="w-full min-h-[40px] px-3 rounded-xl border border-rule-strong bg-surface text-sm"
                     >
-                        <option value="campus">Any approved JIS Campus student</option>
+                        <option value="campus">Any approved Unisphere student</option>
                         <option value="friends">Connected friends only</option>
                     </select>
                 </div>
@@ -683,7 +683,7 @@ export function SettingsModal({
                     />
                     <span className="text-xs text-ink">
                         <strong className="block text-sm">Reduce interface motion</strong>
-                        Minimizes non-essential transitions across JIS Campus.
+                        Minimizes non-essential transitions across Unisphere.
                     </span>
                 </label>
 

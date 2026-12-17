@@ -110,7 +110,7 @@ function AdminContent() {
             title: status === "approved" ? `Approve ${name}?` : `Reject ${name}?`,
             message:
                 status === "approved"
-                    ? `${name} will gain full member access to JIS Campus.`
+                    ? `${name} will gain full member access to Unisphere.`
                     : `${name} will be blocked from signing in and any active sessions will be revoked.`,
             confirmLabel: status === "approved" ? "Approve Student" : "Reject Student",
             danger: status === "rejected",
@@ -134,7 +134,7 @@ function AdminContent() {
             title: status === "approved" ? `Publish review by ${name}?` : `Reject review by ${name}?`,
             message:
                 status === "approved"
-                    ? `This review will appear publicly on the JIS Campus homepage with first-name and department attribution only.`
+                    ? `This review will appear publicly on the Unisphere homepage with first-name and department attribution only.`
                     : `This review will stay hidden from the public homepage.`,
             confirmLabel: status === "approved" ? "Publish Review" : "Reject Review",
             danger: status === "rejected",
@@ -510,7 +510,7 @@ function AdminContent() {
                         <div>
                             <h2 className="font-serif text-2xl font-normal m-0">Student Reviews Moderation</h2>
                             <p className="text-sm text-ink-2 mt-1 mb-0">
-                                Only approved reviews with explicit public consent appear on the JIS Campus homepage.
+                                Only approved reviews with explicit public consent appear on the Unisphere homepage.
                             </p>
                         </div>
                         <div className="flex flex-col gap-3">

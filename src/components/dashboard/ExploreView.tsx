@@ -29,7 +29,7 @@ export function ExploreView({
         <div className="space-y-6">
             <div className="jis-card rounded-2xl p-6">
                 <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-[-0.025em] text-[var(--ink-primary)] m-0">
-                    Explore JIS Campus
+                    Explore Unisphere
                 </h1>
                 <p className="text-sm text-[var(--ink-secondary)] mt-1.5 mb-0">
                     Discover student-led communities, upcoming events at Agarpara, and classmates across departments.

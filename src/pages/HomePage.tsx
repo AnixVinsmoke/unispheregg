@@ -181,7 +181,7 @@ function HomeContent() {
                                         href="/campus.html"
                                         className="btn-press inline-flex items-center gap-2 min-h-[46px] px-5 rounded-xl bg-cobalt text-sm font-semibold text-white no-underline hover:bg-cobalt-hover"
                                     >
-                                        <span>Open JIS Campus</span>
+                                        <span>Open Unisphere</span>
                                         <ArrowRight size={16} />
                                     </a>
                                 ) : (
@@ -236,7 +236,7 @@ function HomeContent() {
                                 Built for everyday life at 81 Nilgunj Road.
                             </h2>
                             <p className="text-ink-2 text-[0.98rem] mt-4 mb-0 leading-relaxed">
-                                Instead of scattered chat groups and paper notices, JIS Campus keeps discussions, study files, club rosters, event RSVPs, and lost-and-found contacts inside one verified student network.
+                                Instead of scattered chat groups and paper notices, Unisphere keeps discussions, study files, club rosters, event RSVPs, and lost-and-found contacts inside one verified student network.
                             </p>
                             <p className="text-sm text-ink-muted mt-3 mb-0 leading-relaxed">
                                 Every account is confirmed by email and approved by a campus administrator before member posts or messages become visible.
@@ -385,7 +385,7 @@ function HomeContent() {
                         <div className="bg-surface rounded-2xl border border-rule shadow-card p-7 lg:p-9 flex flex-wrap items-center justify-between gap-6">
                             <div className="max-w-xl">
                                 <h2 className="font-serif text-3xl sm:text-4xl font-normal tracking-[-0.025em] m-0 text-ink">
-                                    {user ? `Welcome back, ${(user.fullName || "Student").split(" ")[0]}.` : "Step inside JIS Campus."}
+                                    {user ? `Welcome back, ${(user.fullName || "Student").split(" ")[0]}.` : "Step inside Unisphere."}
                                 </h2>
                                 <p className="text-sm sm:text-base text-ink-2 mt-2 mb-0">
                                     {user
@@ -427,8 +427,8 @@ function HomeContent() {
             <footer className="bg-surface border-t border-rule py-10">
                 <div className="max-w-[1320px] mx-auto px-5 sm:px-6 flex flex-wrap items-center justify-between gap-6">
                     <div>
-                        <span className="font-sans text-lg font-extrabold tracking-[-0.02em] text-ink">JIS Campus</span>
-                        <p className="text-xs text-ink-muted mt-1 mb-0 max-w-md">
+                        <BrandMark href="/" subtitle="Agarpara · Kolkata" compact={false} />
+                        <p className="text-xs text-ink-muted mt-2 mb-0 max-w-md">
                             Independent student community for JIS University, 81 Nilgunj Road, Agarpara, Kolkata 700109. Not an official university portal.
                         </p>
                     </div>

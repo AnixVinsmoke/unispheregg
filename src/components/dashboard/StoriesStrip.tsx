@@ -293,7 +293,7 @@ export function StoriesStrip({ user, groups, onRefresh, onOpenProfile }: Props) 
                 open={createOpen}
                 onOpenChange={setCreateOpen}
                 title="Share a Campus Story"
-                description="Visible to JIS Campus students for 24 hours."
+                description="Visible to Unisphere students for 24 hours."
                 maxWidth="max-w-[460px]"
             >
                 <form onSubmit={handleCreateStory} className="space-y-4">

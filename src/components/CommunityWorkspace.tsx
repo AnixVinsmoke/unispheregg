@@ -591,7 +591,7 @@ export function CommunityWorkspace() {
 
     const handleLogout = () => {
         askConfirm({
-            title: "Sign out of JIS Campus?",
+            title: "Sign out of Unisphere?",
             message: "You will be signed out on this browser.",
             confirmLabel: "Sign Out",
             danger: true,
@@ -1572,7 +1572,7 @@ export function CommunityWorkspace() {
                     <Dialog.Overlay className="dialog-overlay fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px]" />
                     <Dialog.Content className="sheet-content fixed left-0 right-0 bottom-0 z-[91] bg-surface border-t border-rule rounded-t-3xl p-4 pb-[calc(24px+env(safe-area-inset-bottom,0px))] max-h-[82dvh] overflow-y-auto">
                         <div className="flex items-center justify-between mb-3">
-                            <Dialog.Title className="text-lg font-bold m-0">Discover JIS Campus</Dialog.Title>
+                            <Dialog.Title className="text-lg font-bold m-0">Discover Unisphere</Dialog.Title>
                             <Dialog.Close asChild>
                                 <button type="button" aria-label="Close discover menu" className="w-9 h-9 inline-flex items-center justify-center rounded-xl text-ink-2 hover:bg-field cursor-pointer">
                                     <X size={18} />
@@ -1648,7 +1648,7 @@ export function CommunityWorkspace() {
                                 <Avatar name={l.full_name} src={l.profile_picture} size="sm" />
                                 <div>
                                     <strong className="block text-sm text-ink">{l.full_name || "Student"}</strong>
-                                    <span className="text-xs text-ink-muted">{l.department || "JIS Campus"}</span>
+                                    <span className="text-xs text-ink-muted">{l.department || "Unisphere"}</span>
                                 </div>
                             </button>
                         ))
@@ -1892,7 +1892,7 @@ function CreateLostFoundModal({ open, onOpenChange, onCreated }: { open: boolean
                 <div>
                     <label htmlFor="lfContact" className="block text-xs font-bold mb-1">Contact Info (optional)</label>
                     <input id="lfContact" maxLength={120} value={contact} onChange={e => setContact(e.target.value)} placeholder="e.g., Library desk or email" className="w-full min-h-[40px] px-3 rounded-xl border border-rule-strong bg-surface text-sm" />
-                    <p className="text-xs text-ink-muted mt-1 mb-0">Contact details are visible only to approved JIS Campus members.</p>
+                    <p className="text-xs text-ink-muted mt-1 mb-0">Contact details are visible only to approved Unisphere members.</p>
                 </div>
                 {err && <div className="rounded-xl border border-crimson/35 bg-crimson-soft px-3 py-2 text-xs text-crimson">{err}</div>}
                 <div className="flex justify-end gap-2 pt-2">

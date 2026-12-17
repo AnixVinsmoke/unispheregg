@@ -60,7 +60,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 }
 
 /* =====================================================
-   CUSTOM JIS CAMPUS EMBLEM & WORDMARK
+   UNISPHERE LOGO & WORDMARK
 ===================================================== */
 
 export function BrandMark({
@@ -76,15 +76,15 @@ export function BrandMark({
 }) {
     return (
         <a href={href} className="inline-flex items-center gap-2.5 no-underline text-ink group shrink-0">
-            <span
-                aria-hidden="true"
-                className="relative w-8 h-8 rounded-[10px] bg-cobalt text-white inline-flex items-center justify-center font-display font-extrabold text-[13px] tracking-[-0.04em] shadow-xs group-hover:bg-cobalt-hover group-hover:-rotate-3 transition-all"
-            >
-                JC
-                <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#C8F558] ring-2 ring-[var(--bg-surface)]" />
-            </span>
+            <img
+                src="/unisphere-logo.png"
+                alt="Unisphere"
+                width={34}
+                height={34}
+                className="w-8 h-8 rounded-[10px] object-cover shadow-xs ring-1 ring-black/10 dark:ring-white/15 group-hover:-rotate-3 group-hover:scale-105 transition-transform shrink-0"
+            />
             <span className={`${hideTextOnMobile ? "hidden sm:inline" : ""} font-display text-[1.1rem] font-bold tracking-[-0.03em] leading-none text-ink whitespace-nowrap`}>
-                JIS Campus
+                Unisphere
             </span>
             {!compact && subtitle && (
                 <span className="hidden sm:inline font-mono text-[11px] uppercase tracking-[0.06em] text-ink-muted border-l border-rule pl-2.5 whitespace-nowrap">
