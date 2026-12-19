@@ -20,6 +20,7 @@ module.exports = function attachSocialRoutes(app, ctx) {
         isBlockedBetween,
         isOnlineForViewer,
         safeUnlink,
+        persistUpload,
         UPLOADS_DIR,
         runSingleUpload,
         coverUpload,
@@ -95,6 +96,7 @@ module.exports = function attachSocialRoutes(app, ctx) {
                 }
                 const prev = db.prepare("SELECT cover_photo FROM users WHERE id = ?").get(req.userSession.userId);
                 const coverUrl = `/uploads/profiles/${req.file.filename}`;
+                persistUpload(req.file);
                 db.prepare("UPDATE users SET cover_photo = ? WHERE id = ?").run(coverUrl, req.userSession.userId);
                 if (prev?.cover_photo) unlinkUploadUrl(prev.cover_photo);
                 const updated = db.prepare("SELECT * FROM users WHERE id = ?").get(req.userSession.userId);
@@ -651,6 +653,8 @@ module.exports = function attachSocialRoutes(app, ctx) {
                     });
                 }
                 const tx = db.transaction(() => {
+                    const existing = db.prepare("SELECT * FROM conversations WHERE direct_key = ?").get(directKey);
+                    if (existing) return existing;
                     const ins = db.prepare(`
                         INSERT INTO conversations (kind, direct_key, created_by)
                         VALUES ('direct', ?, ?)
@@ -660,7 +664,7 @@ module.exports = function attachSocialRoutes(app, ctx) {
                     db.prepare("INSERT INTO conversation_members (conversation_id, user_id, role) VALUES (?, ?, 'member')").run(cid, otherId);
                     return db.prepare("SELECT * FROM conversations WHERE id = ?").get(cid);
                 });
-                conv = tx();
+                conv = tx.immediate();
             }
 
             return res.status(200).json({ success: true, conversation: hydrateConversation(conv, me) });
@@ -835,8 +839,11 @@ module.exports = function attachSocialRoutes(app, ctx) {
             const membership = db.prepare("SELECT id FROM conversation_members WHERE conversation_id = ? AND user_id = ?").get(convId, me);
             if (!membership) return res.status(403).json({ success: false, message: "Not a member." });
             const latest = db.prepare("SELECT COALESCE(MAX(id), 0) AS max_id FROM messages WHERE conversation_id = ?").get(convId).max_id;
-            db.prepare("UPDATE conversation_members SET last_read_message_id = ? WHERE conversation_id = ? AND user_id = ?").run(latest, convId, me);
-            return res.json({ success: true, lastReadMessageId: Number(latest || 0) });
+            const requested = Number(req.body?.lastMessageId ?? latest);
+            if (!Number.isSafeInteger(requested) || requested < 0) return res.status(400).json({ success: false, message: "Invalid message ID." });
+            const lastRead = Math.min(requested, latest);
+            db.prepare("UPDATE conversation_members SET last_read_message_id = MAX(last_read_message_id, ?) WHERE conversation_id = ? AND user_id = ?").run(lastRead, convId, me);
+            return res.json({ success: true, lastReadMessageId: lastRead });
         } catch (error) {
             console.error("Read conversation error:", error.message);
             return res.status(500).json({ success: false, message: "Could not update read status." });
@@ -997,6 +1004,7 @@ module.exports = function attachSocialRoutes(app, ctx) {
                 const caption = String(req.body.caption || "").trim().slice(0, 200);
                 const mediaType = VIDEO_EXTENSIONS[req.file.mimetype] ? "video" : "image";
                 const mediaUrl = `/uploads/stories/${req.file.filename}`;
+                persistUpload(req.file);
                 const now = Date.now();
                 const expiresAt = now + STORY_TTL_MS;
                 const ins = db.prepare(`
@@ -1167,6 +1175,7 @@ module.exports = function attachSocialRoutes(app, ctx) {
                 const title = String(req.body.title || req.file.originalname || "Study Document").trim().slice(0, 120);
                 const subject = String(req.body.subject || req.userSession.user.department || "General").trim().slice(0, 80);
                 const fileUrl = `/uploads/files/${req.file.filename}`;
+                persistUpload(req.file);
                 const originalName = path.basename(req.file.originalname || req.file.filename).slice(0, 140);
 
                 const ins = db.prepare(`
@@ -1280,6 +1289,7 @@ module.exports = function attachSocialRoutes(app, ctx) {
                     return res.status(400).json({ success: false, message: "Enter a valid price in INR or mark the item as Free." });
                 }
 
+                persistUpload(req.file);
                 const ins = db.prepare(`
                     INSERT INTO marketplace_listings (seller_id, title, description, price_inr, is_free, category, condition, image_url)
                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)

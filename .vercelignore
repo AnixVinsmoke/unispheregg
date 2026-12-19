@@ -1,0 +1,9 @@
+.db-backups/
+jiscampus.db
+jiscampus-demo.db
+*.db-wal
+*.db-shm
+uploads/
+.env
+.env.*
+!.env.example

@@ -3,7 +3,11 @@ node_modules/
 .env.*
 !.env.example
 
-# SQLite WAL/SHM journal & temp test DBs (keep main jiscampus.db & uploads/)
+# Local private database, user media and backups
+jiscampus.db
+jiscampus-demo.db
+uploads/
+.db-backups/
 *.db-shm
 *.db-wal
 test-*.db

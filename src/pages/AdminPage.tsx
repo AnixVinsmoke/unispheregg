@@ -19,6 +19,7 @@ function AdminContent() {
 
     const [users, setUsers] = useState<AdminUserRow[]>([]);
     const [pendingUsers, setPendingUsers] = useState<AdminUserRow[]>([]);
+    const [isDemo, setIsDemo] = useState(false);
     const [stats, setStats] = useState({ total: 0, pending: 0, approved: 0, rejected: 0 });
     const [adminClubs, setAdminClubs] = useState<AdminClubRow[]>([]);
     const [clubCounts, setClubCounts] = useState({ pending: 0, approved: 0, rejected: 0 });
@@ -41,7 +42,7 @@ function AdminContent() {
 
     const loadAll = useCallback(async () => {
         const [uRes, rRes, cRes] = await Promise.all([
-            api<{ users: AdminUserRow[]; pendingUsers: AdminUserRow[]; stats: typeof stats }>("/api/admin/users"),
+            api<{ users: AdminUserRow[]; pendingUsers: AdminUserRow[]; stats: typeof stats; isDemo?: boolean }>("/api/admin/users"),
             api<{ reviews: AdminReviewRow[] }>("/api/admin/reviews"),
             api<{ clubs: AdminClubRow[]; counts: typeof clubCounts }>(`/api/admin/clubs?status=${clubStatusFilter}`)
         ]);
@@ -50,6 +51,7 @@ function AdminContent() {
             return;
         }
         if (uRes.ok && uRes.data.success) {
+            setIsDemo(Boolean(uRes.data.isDemo));
             setUsers(uRes.data.users || []);
             setPendingUsers(uRes.data.pendingUsers || []);
             setStats(uRes.data.stats || { total: 0, pending: 0, approved: 0, rejected: 0 });
@@ -224,7 +226,7 @@ function AdminContent() {
             {/* SIDEBAR / MOBILE TOPBAR */}
             <aside className="bg-surface border-b lg:border-b-0 lg:border-r border-rule p-3.5 lg:p-5 flex flex-col gap-3 lg:sticky lg:top-0 lg:h-dvh">
                 <div className="flex items-center justify-between gap-2">
-                    <BrandMark href="/index.html" subtitle="Admin" compact={false} />
+                    <BrandMark href="/index.html" subtitle={isDemo ? "Demo Admin" : "Admin"} compact={false} />
                     <a
                         href="/campus.html"
                         className="lg:hidden btn-press inline-flex items-center gap-1 min-h-[36px] px-3 rounded-md border border-rule-strong bg-paper text-xs font-semibold text-ink no-underline"

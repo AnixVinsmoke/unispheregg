@@ -5,6 +5,9 @@ import path from "node:path";
 
 export default defineConfig({
     plugins: [react(), tailwindcss()],
+    define: {
+        "import.meta.env.VITE_HOSTED_UPLOAD_LIMIT": JSON.stringify(process.env.VERCEL === "1")
+    },
     build: {
         outDir: "dist",
         assetsDir: "app-assets",

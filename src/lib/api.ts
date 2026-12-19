@@ -19,6 +19,14 @@ export async function api<T = Record<string, unknown>>(
 
     if (body !== undefined) {
         if (body instanceof FormData) {
+            const fileBytes = Array.from(body.values()).reduce((size, value) => size + (value instanceof Blob ? value.size : 0), 0);
+            if (fileBytes > 4 * 1024 * 1024 && import.meta.env.VITE_HOSTED_UPLOAD_LIMIT) {
+                return {
+                    ok: false,
+                    status: 413,
+                    data: { success: false, message: "Uploads on the hosted site must be 4 MiB or smaller in total." } as ApiResult<T>["data"]
+                };
+            }
             init.body = body;
         } else if (typeof body === "object") {
             (init.headers as Record<string, string>)["Content-Type"] = "application/json";
@@ -28,12 +36,22 @@ export async function api<T = Record<string, unknown>>(
         }
     }
 
-    const res = await fetch(url, init);
+    let res: Response;
+    try {
+        res = await fetch(url, init);
+    } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
+        return {
+            ok: false,
+            status: 0,
+            data: { success: false, message: "Could not connect. Please check your connection and try again." } as ApiResult<T>["data"]
+        };
+    }
     let data: unknown;
     try {
         data = await res.json();
     } catch {
-        data = { success: false, message: `Request failed (${res.status})` };
+        data = { success: false, message: res.status === 413 ? "The upload is too large. Try a file under 4 MiB." : `Request failed (${res.status})` };
     }
     return {
         ok: res.ok,

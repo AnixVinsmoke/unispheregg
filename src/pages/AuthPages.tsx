@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft } from "@phosphor-icons/react";
+import { ArrowLeft, GraduationCap, ShieldCheck } from "@phosphor-icons/react";
 import { api, safeNextUrl } from "../lib/api";
 import type { User } from "../lib/types";
 import { BrandMark, ToastProvider } from "../components/ui";
@@ -180,6 +180,7 @@ export function LoginPage() {
     const [password, setPassword] = useState("");
     const [rememberMe, setRememberMe] = useState(false);
     const [busy, setBusy] = useState(false);
+    const [demoRole, setDemoRole] = useState<"student" | "admin" | null>(null);
     const [alert, setAlert] = useState<{ tone: "error" | "warning" | "success"; text: string; actionHref?: string; actionLabel?: string } | null>(null);
 
     const [recoveryOpen, setRecoveryOpen] = useState(false);
@@ -188,6 +189,29 @@ export function LoginPage() {
     const [resetCode, setResetCode] = useState("");
     const [newPassword, setNewPassword] = useState("");
     const [recoveryAlert, setRecoveryAlert] = useState<{ tone: "error" | "warning" | "success"; text: string } | null>(null);
+
+    const handleDemo = async (role: "student" | "admin") => {
+        setAlert(null);
+        setDemoRole(role);
+        setBusy(true);
+        try {
+            const res = await api<{ user: User }>("/api/demo-login", {
+                method: "POST",
+                body: { role }
+            });
+            if (!res.ok || !res.data.success) {
+                setAlert({ tone: "error", text: res.data.message || "Could not open the demo. Please try again." });
+                return;
+            }
+            try {
+                localStorage.setItem("jis_campus_auth_sync", String(Date.now()));
+            } catch {}
+            window.location.href = role === "admin" ? "/admin/admin.html" : "/campus.html";
+        } finally {
+            setBusy(false);
+            setDemoRole(null);
+        }
+    };
 
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -317,9 +341,25 @@ export function LoginPage() {
                             disabled={busy}
                             className="btn-press min-h-[46px] rounded-md bg-cobalt text-sm font-semibold text-surface hover:bg-cobalt-hover disabled:opacity-55 cursor-pointer"
                         >
-                            {busy ? "Signing in..." : "Sign in"}
+                            {busy && !demoRole ? "Signing in..." : "Sign in"}
                         </button>
                     </form>
+
+                    <div className="pt-4 border-t border-rule">
+                        <p className="text-xs font-semibold text-ink-2 mb-2.5">Explore the demo</p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <button type="button" disabled={busy} onClick={() => void handleDemo("student")}
+                                className="btn-press min-h-[48px] px-3 rounded-md border border-rule-strong bg-surface text-sm font-semibold text-ink hover:border-cobalt hover:text-cobalt disabled:opacity-55 cursor-pointer flex items-center justify-center gap-2">
+                                <GraduationCap size={20} weight="duotone" aria-hidden="true" />
+                                {demoRole === "student" ? "Opening…" : "Demo Student"}
+                            </button>
+                            <button type="button" disabled={busy} onClick={() => void handleDemo("admin")}
+                                className="btn-press min-h-[48px] px-3 rounded-md border border-rule-strong bg-surface text-sm font-semibold text-ink hover:border-cobalt hover:text-cobalt disabled:opacity-55 cursor-pointer flex items-center justify-center gap-2">
+                                <ShieldCheck size={20} weight="duotone" aria-hidden="true" />
+                                {demoRole === "admin" ? "Opening…" : "Demo Admin"}
+                            </button>
+                        </div>
+                    </div>
 
                     <div className="pt-4 border-t border-rule text-sm text-ink-2 text-center">
                         New to Unisphere?{" "}

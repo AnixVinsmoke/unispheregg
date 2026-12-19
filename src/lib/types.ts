@@ -30,6 +30,7 @@ export interface User {
     profileComplete: boolean;
     completion?: ProfileCompletion;
     isAdmin: boolean;
+    isDemo?: boolean;
     preferences?: UserPreferences;
 }
 

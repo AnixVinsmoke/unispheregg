@@ -88,7 +88,7 @@ export function DashboardHeader({
                     >
                         <Menu size={18} strokeWidth={1.75} />
                     </button>
-                    <BrandMark href="/campus.html" compact hideTextOnMobile />
+                    <BrandMark href="/campus.html" compact hideTextOnMobile subtitle={user.isDemo ? (user.isAdmin ? "Demo Admin" : "Demo Student") : undefined} />
                 </div>
 
                 {/* Center: Global Search / Command Palette Trigger */}

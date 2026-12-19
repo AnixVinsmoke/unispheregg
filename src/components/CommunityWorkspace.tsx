@@ -586,6 +586,7 @@ export function CommunityWorkspace() {
         }
         if (n.post_id) await focusPostById(n.post_id);
         else if (n.type === "friend_request" || n.type === "friend_accept") await navigate("friends");
+        else if (n.type === "club" || n.type.startsWith("club_")) await navigate("clubs");
         else if (n.actor_id) await navigate("profile", { profileId: n.actor_id, restoreScroll: false });
     };
 
@@ -1303,6 +1304,7 @@ export function CommunityWorkspace() {
                             <div className={`${activeConversation ? "block" : "hidden md:flex md:items-center md:justify-center"} h-full overflow-hidden`}>
                                 {activeConversation ? (
                                     <ChatWindow
+                                        key={activeConversation.id}
                                         user={user}
                                         conversation={activeConversation}
                                         fullScreen
@@ -1413,6 +1415,7 @@ export function CommunityWorkspace() {
             {activeConversation && view !== "messages" && (
                 <div className="hidden md:block fixed right-6 bottom-6 z-50 w-[380px] rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] shadow-[var(--shadow-float)] overflow-hidden">
                     <ChatWindow
+                        key={activeConversation.id}
                         user={user}
                         conversation={activeConversation}
                         onClose={() => setActiveConversation(null)}

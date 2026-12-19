@@ -45,9 +45,24 @@ const uploadsDir = path.join(tmpRoot, "uploads");
 
 process.env.DB_PATH = dbFile;
 process.env.UPLOADS_DIR = uploadsDir;
+process.env.TURSO_DATABASE_URL = "";
+process.env.TURSO_AUTH_TOKEN = "";
+process.env.DEMO_DATABASE_URL = "";
+process.env.DEMO_AUTH_TOKEN = "";
+process.env.DEMO_DB_PATH = path.join(tmpRoot, "demo.db");
+process.env.VERCEL = "";
 process.env.MAIL_MODE = "stub";
 process.env.OTP_COOLDOWN_MS = "0";
 process.env.ADMIN_EMAIL = "admin@jis.test";
+
+// Exercise the production database driver against a temporary SQLite file.
+// The normal suite still uses the legacy migration path and better-sqlite3.
+if (process.env.TEST_HOSTED_DRIVER === "1") {
+    require("../database").close();
+    delete require.cache[require.resolve("../database")];
+    process.env.TURSO_DATABASE_URL = dbFile;
+    process.env.TURSO_AUTH_TOKEN = "local-test-only";
+}
 
 const { app, db, startServer } = require("../server");
 
@@ -115,8 +130,71 @@ test.before(async () => {
 
 test.after(async () => {
     await new Promise(resolve => server.close(resolve));
+    app.locals.closeDemoDatabase();
     db.close();
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
+    try {
+        fs.rmSync(tmpRoot, { recursive: true, force: true, maxRetries: 3 });
+    } catch (error) {
+        // libSQL's native handle can keep the file open until process exit on Windows.
+        if (!(process.platform === "win32" && process.env.TEST_HOSTED_DRIVER === "1" && error.code === "EPERM")) throw error;
+    }
+});
+
+test("Demo student and admin can showcase populated features in an isolated workspace", async () => {
+    const student = new Client();
+    const admin = new Client();
+    const studentLogin = await student.request("/api/demo-login", { method: "POST", body: { role: "student" } });
+    assert.equal(studentLogin.status, 200);
+    assert.equal(studentLogin.data.user.isDemo, true);
+    assert.equal(studentLogin.data.user.isAdmin, false);
+    assert.match(student.cookieHeader(), /jis_session=demo_/);
+    const adminLogin = await admin.request("/api/demo-login", { method: "POST", body: { role: "admin" } });
+    assert.equal(adminLogin.status, 200);
+    assert.equal(adminLogin.data.user.isAdmin, true);
+    assert.equal((await student.request("/api/admin/users")).status, 403);
+    assert.equal((await admin.request("/admin/admin.html")).status, 200);
+
+    const feed = await student.request("/api/posts");
+    assert.ok(feed.data.posts.length >= 8);
+    const photo = feed.data.posts.find(post => post.image_url);
+    assert.ok(photo);
+    const media = await fetch(baseUrl + photo.image_url, { headers: { Cookie: student.cookieHeader() } });
+    assert.equal(media.status, 200);
+    assert.ok((await media.arrayBuffer()).byteLength > 0);
+    for (const [url, key] of [
+        ["/api/notifications", "notifications"], ["/api/conversations", "conversations"],
+        ["/api/events", "events"], ["/api/clubs", "clubs"], ["/api/marketplace", "listings"],
+        ["/api/files", "files"], ["/api/lost-found", "items"], ["/api/saved-posts", "posts"]
+    ]) {
+        const result = await student.request(url);
+        assert.equal(result.status, 200, url);
+        assert.ok(result.data[key]?.length > 0, url + " should have demo data");
+    }
+
+    const form = new FormData();
+    form.append("content", "A private demo-only test post");
+    form.append("postImage", new Blob([TINY_PNG], { type: "image/png" }), "demo.png");
+    const created = await student.request("/api/posts", { method: "POST", body: form });
+    assert.equal(created.status, 201);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM posts WHERE content = ?").get("A private demo-only test post").n, 0);
+    const uploaded = await fetch(baseUrl + created.data.post.image_url, { headers: { Cookie: student.cookieHeader() } });
+    assert.equal(uploaded.status, 200);
+
+    const users = await admin.request("/api/admin/users");
+    const pending = users.data.pendingUsers.find(user => user.email === "new-student@unisphere.example");
+    assert.ok(pending);
+    assert.equal((await admin.request("/api/admin/users/status", { method: "PATCH", body: { userId: pending.id, status: "approved" } })).status, 200);
+    const clubQueue = await admin.request("/api/admin/clubs?status=pending");
+    assert.ok(clubQueue.data.clubs.length);
+    assert.equal((await admin.request("/api/admin/clubs/" + clubQueue.data.clubs[0].id + "/status", { method: "PATCH", body: { status: "approved" } })).status, 200);
+    const reviews = await admin.request("/api/admin/reviews");
+    const pendingReview = reviews.data.reviews.find(review => review.status === "pending");
+    assert.ok(pendingReview);
+    assert.equal((await admin.request("/api/admin/reviews/" + pendingReview.id + "/status", { method: "PATCH", body: { status: "approved" } })).status, 200);
+    assert.equal((await admin.request("/api/admin/users/status", { method: "PATCH", body: { userId: studentLogin.data.user.id, status: "rejected" } })).status, 403);
+    assert.equal(db.prepare("SELECT count(*) AS n FROM users WHERE email LIKE '%@unisphere.example'").get().n, 0);
+    assert.equal((await student.request("/api/logout", { method: "POST" })).status, 200);
+    assert.equal((await student.request("/api/me")).status, 401);
 });
 
 test("1. Legacy schema migration preserves existing rows and adds new columns/tables", () => {
@@ -342,6 +420,14 @@ test("5. Posts, magic-byte upload validation, saved post isolation, events RSVP,
     const createdPost = await mina.request("/api/posts", { method: "POST", body: goodForm });
     assert.equal(createdPost.status, 201);
     assert.equal(createdPost.data.post.post_type, "announcement");
+    if (process.env.TEST_HOSTED_DRIVER === "1") {
+        const imageUrl = createdPost.data.post.image_url;
+        const filename = path.basename(imageUrl);
+        fs.unlinkSync(path.join(uploadsDir, "posts", filename));
+        const restored = await fetch(baseUrl + imageUrl, { headers: { Cookie: mina.cookieHeader() } });
+        assert.equal(restored.status, 200);
+        assert.deepEqual(Buffer.from(await restored.arrayBuffer()), TINY_PNG);
+    }
     const postId = createdPost.data.post.id;
 
     // Approved user can fetch uploaded image; guest cannot
@@ -850,9 +936,7 @@ test("11. WhatsApp-Community Clubs lifecycle & feed filters", async () => {
     assert.ok(studyFeed.data.posts.every(p => p.post_type === "study"));
 });
 
-test("12. Vercel serverless auth: no-store cache headers & cross-container HMAC session/logout", async () => {
-    process.env.STATELESS_AUTH = "1";
-    try {
+test("12. Vercel serverless auth: no-store cache headers and permanently revoked sessions", async () => {
         const rawLogin = await fetch(`${baseUrl}/api/login`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -864,9 +948,6 @@ test("12. Vercel serverless auth: no-store cache headers & cross-container HMAC 
         const m = cookieHdr.match(/jis_session=([^;]+)/);
         assert.ok(m);
         const sessionCookie = `jis_session=${m[1]}`;
-
-        // Simulate hitting a fresh Vercel lambda container where the session row isn't in /tmp DB
-        db.prepare("DELETE FROM sessions").run();
 
         const meRes = await fetch(`${baseUrl}/api/me`, {
             headers: { Cookie: sessionCookie }
@@ -883,7 +964,6 @@ test("12. Vercel serverless auth: no-store cache headers & cross-container HMAC 
         assert.equal(logoutRes.status, 200);
         assert.match(logoutRes.headers.get("cache-control") || "", /no-store/);
         assert.match(logoutRes.headers.get("set-cookie") || "", /jis_session=;/);
-    } finally {
-        delete process.env.STATELESS_AUTH;
-    }
+        const replay = await fetch(`${baseUrl}/api/me`, { headers: { Cookie: sessionCookie } });
+        assert.equal(replay.status, 401);
 });

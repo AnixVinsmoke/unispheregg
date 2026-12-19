@@ -7,12 +7,48 @@ const bcrypt = require("bcryptjs");
 const fs = require("fs");
 const path = require("path");
 const multer = require("multer");
-const db = require("./database");
+const { AsyncLocalStorage } = require("node:async_hooks");
+const primaryDb = require("./database");
+const { DEMO_STUDENT, DEMO_ADMIN, isDemoWorkspace, openLocalDemoDatabase } = require("./demo-workspace");
+const { createMediaStorage } = require("./media-storage");
+
+const requestDatabase = new AsyncLocalStorage();
+const primaryIsDemo = isDemoWorkspace(primaryDb);
+let demoDb;
+function getDemoDatabase() {
+    if (demoDb) return demoDb;
+    if (primaryIsDemo) return primaryDb;
+    if (process.env.DEMO_DATABASE_URL && process.env.DEMO_AUTH_TOKEN) {
+        const Database = require("libsql");
+        const candidate = new Database(process.env.DEMO_DATABASE_URL, { authToken: process.env.DEMO_AUTH_TOKEN });
+        if (!isDemoWorkspace(candidate)) {
+            candidate.close();
+            throw new Error("The demo database has not been seeded.");
+        }
+        candidate.pragma("foreign_keys = ON");
+        demoDb = candidate;
+        return demoDb;
+    }
+    if (process.env.VERCEL) return null;
+    demoDb = openLocalDemoDatabase();
+    return demoDb;
+}
+const db = new Proxy(primaryDb, {
+    get(_target, property) {
+        const active = requestDatabase.getStore()?.database || primaryDb;
+        const value = active[property];
+        return typeof value === "function" ? value.bind(active) : value;
+    }
+});
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const bundledUploadsDir = path.join(__dirname, "uploads");
 const UPLOADS_DIR = process.env.UPLOADS_DIR || (process.env.VERCEL ? path.join("/tmp", "uploads") : bundledUploadsDir);
+const mainMedia = createMediaStorage(db, UPLOADS_DIR, Boolean(process.env.TURSO_DATABASE_URL));
+const demoMedia = createMediaStorage(db, UPLOADS_DIR, true);
+const mediaStorage = () => requestDatabase.getStore()?.demo ? demoMedia : mainMedia;
+const persistUpload = file => mediaStorage().persist(file);
 const MAIL_MODE = process.env.MAIL_MODE || "smtp";
 
 const SESSION_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
@@ -36,11 +72,25 @@ for (const dir of [profileUploadDir, postUploadDir, storyUploadDir, fileUploadDi
 }
 
 app.locals.sentEmails = [];
+app.locals.closeDemoDatabase = () => {
+    if (demoDb && demoDb !== primaryDb) demoDb.close();
+    demoDb = undefined;
+};
 
 app.disable("x-powered-by");
 app.set("trust proxy", 1);
 app.use(express.json({ limit: "256kb" }));
 app.use(express.urlencoded({ extended: true, limit: "256kb" }));
+const primaryAuthRoutes = new Set(["/api/login", "/api/register", "/api/send-otp", "/api/verify-otp", "/api/forgot-password", "/api/reset-password"]);
+app.use((req, res, next) => {
+    const demoLogin = req.path === "/api/demo-login";
+    const demoSession = parseCookies(req).jis_session?.startsWith("demo_");
+    const useDemo = demoLogin || (demoSession && !primaryAuthRoutes.has(req.path));
+    if (!useDemo) return next();
+    const database = getDemoDatabase();
+    if (!database) return res.status(503).json({ success: false, message: "The demo workspace hasn't been connected yet." });
+    requestDatabase.run({ database, demo: true }, next);
+});
 app.use("/api", (_req, res, next) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.setHeader("Pragma", "no-cache");
@@ -76,7 +126,9 @@ function parseCookies(req) {
         if (idx === -1) continue;
         const key = part.slice(0, idx).trim();
         const val = part.slice(idx + 1).trim();
-        if (key) out[key] = decodeURIComponent(val);
+        if (key) {
+            try { out[key] = decodeURIComponent(val); } catch { /* Ignore malformed cookies. */ }
+        }
     }
     return out;
 }
@@ -98,84 +150,10 @@ function clearCookie(res, name) {
     setCookie(res, name, "", { maxAgeSeconds: 0 });
 }
 
-function isStatelessFallbackEnabled() {
-    return process.env.VERCEL === "1" || process.env.STATELESS_AUTH === "1";
-}
-
-function getSigningSecret() {
-    if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
-    return crypto
-        .createHash("sha256")
-        .update(`unisphere:${process.env.VERCEL_PROJECT_ID || process.env.DB_PATH || "local-signing-v1"}`)
-        .digest("hex");
-}
-
-function signTokenPayload(payload) {
-    const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
-    const sig = crypto.createHmac("sha256", getSigningSecret()).update(encoded).digest("base64url");
-    return `${encoded}.${sig}`;
-}
-
-function verifyTokenPayload(token) {
-    if (!token || typeof token !== "string") return null;
-    const dotIdx = token.indexOf(".");
-    if (dotIdx <= 0) return null;
-    const encoded = token.slice(0, dotIdx);
-    const sig = token.slice(dotIdx + 1);
-    if (!encoded || !sig) return null;
-    const expected = crypto.createHmac("sha256", getSigningSecret()).update(encoded).digest("base64url");
-    const sigBuf = Buffer.from(sig, "utf8");
-    const expBuf = Buffer.from(expected, "utf8");
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-        return null;
-    }
-    try {
-        const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
-        if (!parsed || typeof parsed !== "object") return null;
-        if (parsed.exp && Date.now() > Number(parsed.exp)) return null;
-        return parsed;
-    } catch {
-        return null;
-    }
-}
-
-function ensureStatelessUserInDb(snap) {
-    if (!snap || !snap.email) return null;
-    const existing = db.prepare("SELECT * FROM users WHERE lower(email) = ?").get(normalizeEmail(snap.email));
-    if (existing) {
-        if (existing.account_status !== snap.accountStatus && snap.accountStatus) {
-            db.prepare("UPDATE users SET account_status = ?, email_verified = ? WHERE id = ?")
-                .run(snap.accountStatus, snap.emailVerified ? 1 : existing.email_verified, existing.id);
-        }
-        return db.prepare("SELECT * FROM users WHERE id = ?").get(existing.id);
-    }
-    const placeholderHash = snap.passwordHash || "$2b$10$statelesssessionplaceholderhash000000000000000000";
-    db.prepare(`
-        INSERT OR IGNORE INTO users (
-            email, student_id, password_hash, email_verified, account_status, is_admin,
-            full_name, department, course, semester, section, bio
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-        normalizeEmail(snap.email),
-        snap.studentId || `UNIS-${crypto.randomInt(100000, 999999)}`,
-        placeholderHash,
-        snap.emailVerified ? 1 : 0,
-        snap.accountStatus || "approved",
-        snap.isAdmin ? 1 : 0,
-        snap.fullName || null,
-        snap.department || null,
-        snap.course || null,
-        snap.semester || null,
-        snap.section || null,
-        snap.bio || null
-    );
-    return db.prepare("SELECT * FROM users WHERE lower(email) = ?").get(normalizeEmail(snap.email));
-}
-
 function safeUnlink(filePath) {
     if (!filePath) return;
     try {
+        mediaStorage().remove(filePath);
         if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
     } catch {
         // Ignore cleanup errors
@@ -339,6 +317,7 @@ function formatUser(user) {
         profileComplete,
         completion: computeProfileCompletion(user),
         isAdmin: user.is_admin === 1,
+        isDemo: Boolean(requestDatabase.getStore()?.demo),
         preferences: {
             visibility: user.pref_visibility === "friends" ? "friends" : "campus",
             presence: user.pref_presence !== 0,
@@ -353,7 +332,7 @@ function formatUser(user) {
    OPTIONAL EXPLICIT ADMIN PROVISIONING (NO HARDCODED PII)
 ===================================================== */
 
-if (process.env.ADMIN_EMAIL) {
+if (process.env.ADMIN_EMAIL && !primaryIsDemo) {
     try {
         const adminEmail = normalizeEmail(process.env.ADMIN_EMAIL);
         const existingAdmin = db.prepare("SELECT id FROM users WHERE lower(email) = ?").get(adminEmail);
@@ -534,29 +513,10 @@ function createSession(userOrId, rememberMe = false) {
         ? userOrId
         : db.prepare("SELECT * FROM users WHERE id = ?").get(userOrId);
     const userId = userRow.id;
-    const rawToken = crypto.randomBytes(32).toString("hex");
+    const token = (requestDatabase.getStore()?.demo ? "demo_" : "") + crypto.randomBytes(32).toString("hex");
     const now = Date.now();
     const ttl = rememberMe ? REMEMBER_TTL_MS : SESSION_TTL_MS;
     const expiresAt = now + ttl;
-    const token = isStatelessFallbackEnabled()
-        ? signTokenPayload({
-            sid: rawToken,
-            uid: userId,
-            email: userRow.email,
-            studentId: userRow.student_id,
-            fullName: userRow.full_name,
-            department: userRow.department,
-            course: userRow.course,
-            semester: userRow.semester,
-            section: userRow.section,
-            bio: userRow.bio,
-            isAdmin: userRow.is_admin === 1,
-            emailVerified: userRow.email_verified === 1,
-            accountStatus: userRow.account_status,
-            rememberMe,
-            exp: expiresAt
-        })
-        : rawToken;
     db.prepare(`
         INSERT INTO sessions (token, user_id, remember_me, expires_at, created_at)
         VALUES (?, ?, ?, ?, ?)
@@ -602,26 +562,6 @@ function getSession(req) {
         WHERE s.token = ?
     `).get(token);
 
-    if (!row && isStatelessFallbackEnabled()) {
-        const verified = verifyTokenPayload(token);
-        if (verified && verified.email) {
-            const hydratedUser = ensureStatelessUserInDb(verified);
-            if (hydratedUser) {
-                db.prepare(`
-                    INSERT OR IGNORE INTO sessions (token, user_id, remember_me, expires_at, created_at)
-                    VALUES (?, ?, ?, ?, ?)
-                `).run(token, hydratedUser.id, verified.rememberMe ? 1 : 0, verified.exp, Date.now());
-                row = {
-                    token,
-                    user_id: hydratedUser.id,
-                    remember_me: verified.rememberMe ? 1 : 0,
-                    expires_at: verified.exp,
-                    ...hydratedUser
-                };
-            }
-        }
-    }
-
     if (!row) return null;
 
     if (Date.now() > row.expires_at) {
@@ -651,21 +591,9 @@ function getSession(req) {
 }
 
 function createOnboardingGrant(userId) {
-    const userRow = db.prepare("SELECT id, email, student_id, email_verified, account_status FROM users WHERE id = ?").get(userId);
-    const rawToken = crypto.randomBytes(32).toString("hex");
+    const token = crypto.randomBytes(32).toString("hex");
     const now = Date.now();
     const expiresAt = now + ONBOARDING_TTL_MS;
-    const token = isStatelessFallbackEnabled() && userRow
-        ? signTokenPayload({
-            gid: rawToken,
-            uid: userRow.id,
-            email: userRow.email,
-            studentId: userRow.student_id,
-            emailVerified: userRow.email_verified === 1,
-            accountStatus: userRow.account_status,
-            exp: expiresAt
-        })
-        : rawToken;
     db.prepare("DELETE FROM onboarding_grants WHERE user_id = ?").run(userId);
     db.prepare(`
         INSERT INTO onboarding_grants (token, user_id, expires_at, created_at)
@@ -701,27 +629,6 @@ function getOnboardingGrant(req) {
         INNER JOIN users u ON u.id = g.user_id
         WHERE g.token = ?
     `).get(token);
-
-    if (!row && isStatelessFallbackEnabled()) {
-        const verified = verifyTokenPayload(token);
-        if (verified && verified.email) {
-            const hydratedUser = ensureStatelessUserInDb({
-                ...verified,
-                emailVerified: true,
-                accountStatus: verified.accountStatus || "pending"
-            });
-            if (hydratedUser) {
-                db.prepare("INSERT OR IGNORE INTO onboarding_grants (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-                    .run(token, hydratedUser.id, verified.exp, Date.now());
-                row = {
-                    token,
-                    user_id: hydratedUser.id,
-                    expires_at: verified.exp,
-                    ...hydratedUser
-                };
-            }
-        }
-    }
 
     if (!row) return null;
     if (Date.now() > row.expires_at || row.email_verified !== 1) {
@@ -848,11 +755,7 @@ app.get("/uploads/:folder/:filename", (req, res) => {
     if (!safeName || safeName !== filename || safeName.includes("..")) {
         return res.status(400).end();
     }
-    const primaryPath = path.join(UPLOADS_DIR, folder, safeName);
-    const bundledPath = path.join(bundledUploadsDir, folder, safeName);
-    const filePath = fs.existsSync(primaryPath)
-        ? primaryPath
-        : (process.env.VERCEL && !process.env.UPLOADS_DIR && fs.existsSync(bundledPath) ? bundledPath : null);
+    const filePath = mediaStorage().resolve(folder, safeName);
     if (!filePath) {
         return res.status(404).end();
     }
@@ -911,8 +814,23 @@ app.use("/js", express.static(path.join(__dirname, "js")));
    OTP & RATE-LIMIT STORES
 ===================================================== */
 
-const otpStore = new Map(); // email -> { otp, expiresAt, attempts, lastSentAt, sendTimestamps }
-const resetRateStore = new Map(); // email -> { lastSentAt, sendTimestamps }
+function challengeStore(kind) {
+    return {
+        get(email) {
+            const row = db.prepare("SELECT state FROM auth_challenges WHERE kind = ? AND email = ?").get(kind, email);
+            return row ? JSON.parse(row.state) : undefined;
+        },
+        set(email, state) {
+            db.prepare(`INSERT INTO auth_challenges (kind, email, state) VALUES (?, ?, ?)
+                ON CONFLICT(kind, email) DO UPDATE SET state = excluded.state`).run(kind, email, JSON.stringify(state));
+        },
+        delete(email) {
+            db.prepare("DELETE FROM auth_challenges WHERE kind = ? AND email = ?").run(kind, email);
+        }
+    };
+}
+const otpStore = challengeStore("verification");
+const resetRateStore = challengeStore("reset");
 
 function checkSendLimit(store, email, maxSends, windowMs, cooldownMs) {
     const now = Date.now();
@@ -933,7 +851,12 @@ function checkSendLimit(store, email, maxSends, windowMs, cooldownMs) {
 ===================================================== */
 
 app.get("/api/test", (_req, res) => {
-    res.json({ success: true, message: "Unisphere backend is working!" });
+    try {
+        db.prepare("SELECT 1 AS ready").get();
+        res.json({ success: true, message: "Unisphere backend is working!", database: "connected" });
+    } catch {
+        res.status(503).json({ success: false, message: "Database unavailable." });
+    }
 });
 
 /* =====================================================
@@ -941,6 +864,7 @@ app.get("/api/test", (_req, res) => {
 ===================================================== */
 
 app.post("/api/register", async (req, res) => {
+    if (primaryIsDemo) return res.status(403).json({ success: false, message: "This is a sample workspace. Choose Demo Student or Demo Admin on the sign-in page." });
     const email = normalizeEmail(req.body.email);
     const studentId = String(req.body.studentId || "").trim();
     const password = String(req.body.password || "");
@@ -998,15 +922,6 @@ app.post("/api/register", async (req, res) => {
             VALUES (?, ?, ?, 0, 'pending')
         `).run(email, studentId, passwordHash);
 
-        if (isStatelessFallbackEnabled()) {
-            setCookie(res, "jis_reg", signTokenPayload({
-                email,
-                studentId,
-                passwordHash,
-                exp: Date.now() + ONBOARDING_TTL_MS
-            }), { maxAgeSeconds: Math.floor(ONBOARDING_TTL_MS / 1000) });
-        }
-
         return res.status(201).json({
             success: true,
             message: "Account created successfully.",
@@ -1028,16 +943,6 @@ app.post("/api/send-otp", async (req, res) => {
     }
 
     let user = db.prepare("SELECT id, email_verified, account_status FROM users WHERE lower(email) = ?").get(email);
-    if (!user && isStatelessFallbackEnabled()) {
-        const regSnap = verifyTokenPayload(parseCookies(req).jis_reg);
-        if (regSnap && normalizeEmail(regSnap.email) === email) {
-            user = ensureStatelessUserInDb({
-                ...regSnap,
-                emailVerified: false,
-                accountStatus: "pending"
-            });
-        }
-    }
     if (!user) {
         return res.status(404).json({ success: false, message: "No registration found for this email." });
     }
@@ -1048,7 +953,16 @@ app.post("/api/send-otp", async (req, res) => {
         });
     }
 
-    const limit = checkSendLimit(otpStore, email, OTP_MAX_SENDS_WINDOW, OTP_WINDOW_MS, OTP_COOLDOWN_MS);
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    const now = Date.now();
+    const reservation = db.transaction(() => {
+        const limit = checkSendLimit(otpStore, email, OTP_MAX_SENDS_WINDOW, OTP_WINDOW_MS, OTP_COOLDOWN_MS);
+        if (!limit.allowed) return { limit };
+        const previousEntry = otpStore.get(email);
+        otpStore.set(email, { otpHash: sha256(email + ":" + otp), expiresAt: now + OTP_TTL_MS, attempts: 0, lastSentAt: now, sendTimestamps: [...limit.entry.sendTimestamps, now] });
+        return { limit, previousEntry };
+    }).immediate();
+    const { limit, previousEntry } = reservation;
     if (!limit.allowed) {
         return res.status(429).json({
             success: false,
@@ -1056,18 +970,6 @@ app.post("/api/send-otp", async (req, res) => {
             retryAfterSeconds: limit.waitSec
         });
     }
-
-    const otp = crypto.randomInt(100000, 1000000).toString();
-    const now = Date.now();
-    const previousEntry = otpStore.get(email);
-
-    otpStore.set(email, {
-        otp,
-        expiresAt: now + OTP_TTL_MS,
-        attempts: 0,
-        lastSentAt: now,
-        sendTimestamps: [...(limit.entry.sendTimestamps || []), now]
-    });
 
     try {
         await sendMail({
@@ -1079,12 +981,6 @@ app.post("/api/send-otp", async (req, res) => {
                 `If you did not request this code, you can ignore this email.`
         });
 
-        setCookie(res, "jis_otp", signTokenPayload({
-            email,
-            otpHash: sha256(`${email}:${otp}`),
-            exp: now + OTP_TTL_MS
-        }), { maxAgeSeconds: Math.floor(OTP_TTL_MS / 1000) });
-
         return res.json({
             success: true,
             message: "Verification code sent successfully.",
@@ -1093,11 +989,12 @@ app.post("/api/send-otp", async (req, res) => {
         });
     } catch (error) {
         console.error("Verification email send failed:", error.message);
-        if (previousEntry) {
-            otpStore.set(email, previousEntry);
-        } else {
-            otpStore.delete(email);
-        }
+        db.transaction(() => {
+            const current = otpStore.get(email);
+            if (current?.otpHash !== sha256(email + ":" + otp)) return;
+            if (previousEntry) otpStore.set(email, previousEntry);
+            else otpStore.delete(email);
+        }).immediate();
         return res.status(500).json({
             success: false,
             message: "Unable to send verification email right now. Your registration is saved—please retry sending the code."
@@ -1116,88 +1013,35 @@ app.post("/api/verify-otp", (req, res) => {
         });
     }
 
-    const cookies = parseCookies(req);
-    const stored = otpStore.get(email);
-    const cookieOtp = (!stored && isStatelessFallbackEnabled()) ? verifyTokenPayload(cookies.jis_otp) : null;
-
-    if (!stored && !cookieOtp) {
-        return res.status(400).json({
-            success: false,
-            message: "Verification code not found or expired. Please request a new code."
-        });
-    }
-
-    if (stored) {
-        if (!stored.otp || Date.now() > stored.expiresAt) {
-            otpStore.delete(email);
-            return res.status(400).json({
-                success: false,
-                message: "Verification code has expired. Please request a new code."
-            });
+    const result = db.transaction(() => {
+        const stored = otpStore.get(email);
+        if (!stored?.otpHash || Date.now() > stored.expiresAt) {
+            return { status: 400, message: "Verification code not found or expired. Please request a new code." };
         }
-
         if (stored.attempts >= OTP_MAX_ATTEMPTS) {
-            otpStore.delete(email);
-            return res.status(429).json({
-                success: false,
-                message: "Too many incorrect attempts. Please request a new verification code."
-            });
+            return { status: 429, message: "Too many incorrect attempts. Please request a new verification code." };
         }
-
-        if (stored.otp !== otp) {
+        if (stored.otpHash !== sha256(email + ":" + otp)) {
             stored.attempts += 1;
+            otpStore.set(email, stored);
             const remaining = OTP_MAX_ATTEMPTS - stored.attempts;
-            if (remaining <= 0) {
-                otpStore.delete(email);
-                return res.status(429).json({
-                    success: false,
-                    message: "Too many incorrect attempts. Please request a new verification code."
-                });
-            }
-            return res.status(400).json({
-                success: false,
-                message: `Incorrect verification code. ${remaining} attempt${remaining === 1 ? "" : "s"} remaining.`
-            });
+            return { status: remaining ? 400 : 429, message: remaining
+                ? "Incorrect verification code. " + remaining + " attempts remaining."
+                : "Too many incorrect attempts. Please request a new verification code." };
         }
-    } else if (cookieOtp) {
-        if (normalizeEmail(cookieOtp.email) !== email || cookieOtp.otpHash !== sha256(`${email}:${otp}`)) {
-            return res.status(400).json({
-                success: false,
-                message: "Incorrect verification code."
-            });
-        }
-    }
-
-    let user = db.prepare("SELECT id, account_status FROM users WHERE lower(email) = ?").get(email);
-    if (!user && isStatelessFallbackEnabled()) {
-        const regSnap = verifyTokenPayload(cookies.jis_reg);
-        if (regSnap && normalizeEmail(regSnap.email) === email) {
-            user = ensureStatelessUserInDb({
-                ...regSnap,
-                emailVerified: true,
-                accountStatus: "pending"
-            });
-        }
-    }
-    if (!user) {
-        otpStore.delete(email);
-        return res.status(404).json({ success: false, message: "Account not found." });
-    }
-    if (user.account_status === "rejected") {
-        otpStore.delete(email);
-        return res.status(403).json({
-            success: false,
-            message: "Your registration was rejected by an administrator."
-        });
-    }
-
-    otpStore.delete(email);
+        const user = db.prepare("SELECT id, account_status FROM users WHERE lower(email) = ?").get(email);
+        if (!user) return { status: 404, message: "Account not found." };
+        if (user.account_status === "rejected") return { status: 403, message: "Your registration was rejected by an administrator." };
+        otpStore.set(email, { lastSentAt: stored.lastSentAt, sendTimestamps: stored.sendTimestamps });
+        db.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").run(user.id);
+        return { user, grant: createOnboardingGrant(user.id) };
+    }).immediate();
+    if (!result.user) return res.status(result.status).json({ success: false, message: result.message });
+    const { user, grant } = result;
     clearCookie(res, "jis_otp");
     clearCookie(res, "jis_reg");
-    db.prepare("UPDATE users SET email_verified = 1 WHERE id = ?").run(user.id);
 
     // Issue short-lived onboarding grant bound ONLY to this verified user for profile setup
-    const grant = createOnboardingGrant(user.id);
     setCookie(res, "jis_onboarding", grant.token, { maxAgeSeconds: grant.ttlSeconds });
 
     return res.json({
@@ -1230,6 +1074,25 @@ app.get("/api/onboarding-status", (req, res) => {
         mode: "onboarding",
         user: formatUser(grant)
     });
+});
+
+app.post("/api/demo-login", (req, res) => {
+    const { role } = req.body;
+    if (!["student", "admin"].includes(role)) return res.status(400).json({ success: false, message: "Select a demo role." });
+    const email = role === "admin" ? DEMO_ADMIN : DEMO_STUDENT;
+    const user = db.prepare("SELECT * FROM users WHERE email = ? AND account_status = 'approved' AND email_verified = 1").get(email);
+    if (!user || Boolean(user.is_admin) !== (role === "admin")) {
+        return res.status(503).json({ success: false, message: "The demo account is unavailable." });
+    }
+    const now = Date.now();
+    db.prepare("UPDATE stories SET created_at = ?, expires_at = ? WHERE media_url IN ('/uploads/stories/demo-campus-story.jpg', '/uploads/stories/demo-campus-tour.mp4') AND expires_at <= ?")
+        .run(now, now + 86400000, now);
+    db.prepare("UPDATE events SET event_date = date('now', '+2 days') WHERE title = 'Coding Club: Project Jam' AND event_date < date('now')").run();
+    db.prepare("UPDATE events SET event_date = date('now', '+4 days') WHERE title = 'Campus Photography Walk' AND event_date < date('now')").run();
+    const session = createSession(user);
+    clearCookie(res, "jis_onboarding");
+    setCookie(res, "jis_session", session.token);
+    return res.json({ success: true, message: "Demo sign in successful.", user: formatUser(user) });
 });
 
 app.post("/api/login", async (req, res) => {
@@ -1356,7 +1219,12 @@ app.post("/api/forgot-password", async (req, res) => {
         message: "If an account exists for that email, a 6-digit password reset code has been sent."
     };
 
-    const limit = checkSendLimit(resetRateStore, email, 5, 15 * 60 * 1000, OTP_COOLDOWN_MS);
+    const now = Date.now();
+    const limit = db.transaction(() => {
+        const checked = checkSendLimit(resetRateStore, email, 5, 15 * 60 * 1000, OTP_COOLDOWN_MS);
+        if (checked.allowed) resetRateStore.set(email, { lastSentAt: now, sendTimestamps: [...checked.entry.sendTimestamps, now] });
+        return checked;
+    }).immediate();
     if (!limit.allowed) {
         return res.status(429).json({
             success: false,
@@ -1364,12 +1232,6 @@ app.post("/api/forgot-password", async (req, res) => {
             retryAfterSeconds: limit.waitSec
         });
     }
-
-    const now = Date.now();
-    resetRateStore.set(email, {
-        lastSentAt: now,
-        sendTimestamps: [...(limit.entry.sendTimestamps || []), now]
-    });
 
     const user = db.prepare("SELECT id, email, email_verified, account_status FROM users WHERE lower(email) = ?").get(email);
     if (!user || !user.email_verified || user.account_status === "rejected") {
@@ -1464,11 +1326,15 @@ app.post("/api/reset-password", async (req, res) => {
 
     const passwordHash = await bcrypt.hash(newPassword, 12);
     const tx = db.transaction(() => {
+        const claimed = db.prepare("UPDATE password_resets SET used = 1 WHERE id = ? AND used = 0 AND expires_at >= ? AND attempts < ?")
+            .run(resetRow.id, Date.now(), RESET_MAX_ATTEMPTS);
+        if (!claimed.changes) return false;
         db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(passwordHash, user.id);
         db.prepare("UPDATE password_resets SET used = 1 WHERE user_id = ?").run(user.id);
         db.prepare("DELETE FROM sessions WHERE user_id = ?").run(user.id);
+        return true;
     });
-    tx();
+    if (!tx.immediate()) return res.status(400).json({ success: false, message: "Reset code is no longer valid." });
     clearCookie(res, "jis_session");
 
     return res.json({
@@ -1611,6 +1477,7 @@ app.post(
             }
 
             const pictureUrl = `/uploads/profiles/${req.file.filename}`;
+            persistUpload(req.file);
             db.prepare("UPDATE users SET profile_picture = ? WHERE id = ?").run(
                 pictureUrl,
                 req.userSession.userId
@@ -2007,6 +1874,8 @@ app.post(
                 });
             }
 
+            persistUpload(mediaFile);
+            persistUpload(studyFile);
             const result = db.prepare(`
                 INSERT INTO posts (
                     user_id, content, image_url, video_url, attachment_url,
@@ -2121,7 +1990,7 @@ app.delete("/api/posts/:id", requireLogin, (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid post ID." });
         }
 
-        const post = db.prepare("SELECT id, user_id, image_url FROM posts WHERE id = ?").get(postId);
+        const post = db.prepare("SELECT id, user_id, image_url, video_url, attachment_url FROM posts WHERE id = ?").get(postId);
         if (!post) {
             return res.status(404).json({ success: false, message: "Post not found." });
         }
@@ -2135,6 +2004,9 @@ app.delete("/api/posts/:id", requireLogin, (req, res) => {
         }
 
         db.prepare("DELETE FROM posts WHERE id = ?").run(postId);
+        for (const url of [post.image_url, post.video_url, post.attachment_url]) {
+            if (url?.startsWith("/uploads/")) safeUnlink(path.join(UPLOADS_DIR, url.slice(9)));
+        }
         return res.json({ success: true, message: "Post deleted." });
     } catch (error) {
         console.error("Delete post error:", error.message);
@@ -2151,31 +2023,27 @@ app.post("/api/posts/:id/like", requireLogin, (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid post ID." });
         }
 
-        const post = db.prepare("SELECT id, user_id FROM posts WHERE id = ?").get(postId);
-        if (!post) {
+        const post = db.prepare("SELECT p.id, p.user_id, u.pref_notifications FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?").get(postId);
+        if (!post || isBlockedBetween(userId, post.user_id)) {
             return res.status(404).json({ success: false, message: "Post not found." });
         }
 
-        const existingLike = db.prepare(
-            "SELECT id FROM post_likes WHERE post_id = ? AND user_id = ?"
-        ).get(postId, userId);
-
-        let liked;
-        if (existingLike) {
-            db.prepare("DELETE FROM post_likes WHERE post_id = ? AND user_id = ?").run(postId, userId);
-            liked = false;
-        } else {
+        const liked = db.transaction(() => {
+            const removed = db.prepare("DELETE FROM post_likes WHERE post_id = ? AND user_id = ?").run(postId, userId);
+            if (removed.changes) {
+                db.prepare("DELETE FROM notifications WHERE type = 'like' AND post_id = ? AND actor_id = ?").run(postId, userId);
+                return false;
+            }
             db.prepare("INSERT INTO post_likes (post_id, user_id) VALUES (?, ?)").run(postId, userId);
-            liked = true;
-        }
-
-        if (liked && post.user_id !== userId) {
-            const actorName = req.userSession.user.full_name || "Someone";
-            db.prepare(`
-                INSERT INTO notifications (user_id, actor_id, type, message, post_id)
-                VALUES (?, ?, 'like', ?, ?)
-            `).run(post.user_id, userId, `${actorName} liked your post.`, postId);
-        }
+            if (post.user_id !== userId && post.pref_notifications !== 0) {
+                const actorName = req.userSession.user.full_name || "Someone";
+                db.prepare(`
+                    INSERT INTO notifications (user_id, actor_id, type, message, post_id)
+                    VALUES (?, ?, 'like', ?, ?)
+                `).run(post.user_id, userId, `${actorName} liked your post.`, postId);
+            }
+            return true;
+        }).immediate();
 
         const count = db.prepare(`
             SELECT COUNT(*) AS count
@@ -2222,23 +2090,17 @@ app.post("/api/posts/:id/save", requireLogin, (req, res) => {
             return res.status(400).json({ success: false, message: "Invalid post ID." });
         }
 
-        const post = db.prepare("SELECT id FROM posts WHERE id = ?").get(postId);
-        if (!post) {
+        const post = db.prepare("SELECT id, user_id FROM posts WHERE id = ?").get(postId);
+        if (!post || isBlockedBetween(userId, post.user_id)) {
             return res.status(404).json({ success: false, message: "Post not found." });
         }
 
-        const existing = db.prepare(
-            "SELECT id FROM saved_posts WHERE post_id = ? AND user_id = ?"
-        ).get(postId, userId);
-
-        let saved;
-        if (existing) {
-            db.prepare("DELETE FROM saved_posts WHERE post_id = ? AND user_id = ?").run(postId, userId);
-            saved = false;
-        } else {
+        const saved = db.transaction(() => {
+            const deleted = db.prepare("DELETE FROM saved_posts WHERE post_id = ? AND user_id = ?").run(postId, userId);
+            if (deleted.changes) return false;
             db.prepare("INSERT INTO saved_posts (post_id, user_id) VALUES (?, ?)").run(postId, userId);
-            saved = true;
-        }
+            return true;
+        }).immediate();
 
         return res.json({ success: true, saved, postId });
     } catch (error) {
@@ -2333,22 +2195,22 @@ app.post("/api/posts/:id/comments", requireLogin, (req, res) => {
             return res.status(400).json({ success: false, message: "Comment cannot exceed 1000 characters." });
         }
 
-        const post = db.prepare("SELECT id, user_id FROM posts WHERE id = ?").get(postId);
-        if (!post) {
+        const post = db.prepare("SELECT p.id, p.user_id, u.pref_notifications FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?").get(postId);
+        if (!post || isBlockedBetween(userId, post.user_id)) {
             return res.status(404).json({ success: false, message: "Post not found." });
         }
 
-        const result = db.prepare(
-            "INSERT INTO post_comments (post_id, user_id, content) VALUES (?, ?, ?)"
-        ).run(postId, userId, content);
-
-        if (post.user_id !== userId) {
-            const actorName = req.userSession.user.full_name || "Someone";
-            db.prepare(`
-                INSERT INTO notifications (user_id, actor_id, type, message, post_id)
-                VALUES (?, ?, 'comment', ?, ?)
-            `).run(post.user_id, userId, `${actorName} commented on your post.`, postId);
-        }
+        const result = db.transaction(() => {
+            const inserted = db.prepare("INSERT INTO post_comments (post_id, user_id, content) VALUES (?, ?, ?)").run(postId, userId, content);
+            if (post.user_id !== userId && post.pref_notifications !== 0) {
+                const actorName = req.userSession.user.full_name || "Someone";
+                db.prepare(`
+                    INSERT INTO notifications (user_id, actor_id, type, message, post_id)
+                    VALUES (?, ?, 'comment', ?, ?)
+                `).run(post.user_id, userId, `${actorName} commented on your post.`, postId);
+            }
+            return inserted;
+        }).immediate();
 
         const comment = db.prepare(`
             SELECT
@@ -2538,9 +2400,10 @@ attachClubRoutes(app, {
     requireAdmin,
     normalizeTimestamp,
     safeUnlink,
+    persistUpload,
     UPLOADS_DIR,
     runSingleUpload,
-    postUpload: createImageUpload(UPLOADS_DIR, 5 * 1024 * 1024)
+    postUpload: createImageUpload(postUploadDir, 5 * 1024 * 1024)
 });
 
 /* =====================================================
@@ -2740,6 +2603,7 @@ app.get("/api/admin/users", requireAdmin, (_req, res) => {
 
         res.json({
             success: true,
+            isDemo: Boolean(requestDatabase.getStore()?.demo),
             stats: {
                 total: users.length,
                 pending: pendingUsers.length,
@@ -2764,6 +2628,12 @@ app.patch("/api/admin/users/status", requireAdmin, (req, res) => {
 
         if (!Number.isInteger(userId) || userId <= 0 || !["approved", "rejected"].includes(status)) {
             return res.status(400).json({ success: false, message: "Invalid user ID or status." });
+        }
+        if (requestDatabase.getStore()?.demo) {
+            const target = db.prepare("SELECT email FROM users WHERE id = ?").get(userId);
+            if (target && [DEMO_STUDENT, DEMO_ADMIN].includes(target.email)) {
+                return res.status(403).json({ success: false, message: "This demo sign-in account must remain active. Try another sample student." });
+            }
         }
 
         const result = db.prepare(
@@ -3112,6 +2982,7 @@ attachSocialRoutes(app, {
     isBlockedBetween,
     isOnlineForViewer,
     safeUnlink,
+    persistUpload,
     UPLOADS_DIR,
     runSingleUpload,
     coverUpload,
@@ -3123,6 +2994,18 @@ attachSocialRoutes(app, {
     verifyImageMagicBytes,
     verifyVideoMagicBytes,
     verifyDocumentMagicBytes
+});
+
+app.use((error, _req, res, next) => {
+    if (res.headersSent) return next(error);
+    console.error("Request error:", error.message);
+    const status = error.status === 413 ? 413 : error.status === 400 ? 400 : 503;
+    return res.status(status).json({
+        success: false,
+        message: status === 413 ? "Upload exceeds the request size limit."
+            : status === 400 ? "Invalid request."
+            : "Service unavailable. Please try again."
+    });
 });
 
 /* =====================================================

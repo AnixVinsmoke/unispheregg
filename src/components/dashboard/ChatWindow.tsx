@@ -27,37 +27,95 @@ export function ChatWindow({
     const [messages, setMessages] = useState<ChatMessage[]>([]);
     const [members, setMembers] = useState<ConversationMember[]>([]);
     const [hasMore, setHasMore] = useState(false);
+    const [loadingOlder, setLoadingOlder] = useState(false);
     const [loading, setLoading] = useState(true);
     const [draft, setDraft] = useState("");
     const [sending, setSending] = useState(false);
     const [membersOpen, setMembersOpen] = useState(false);
     const [friends, setFriends] = useState<PersonSummary[]>([]);
     const bottomRef = useRef<HTMLDivElement | null>(null);
+    const messageListRef = useRef<HTMLDivElement | null>(null);
+    const latestId = useRef(0);
+    const refreshing = useRef(false);
 
-    const loadMessages = useCallback(async () => {
-        setLoading(true);
+    const loadMessages = useCallback(async (background = false) => {
+        if (refreshing.current) return;
+        refreshing.current = true;
+        if (!background) setLoading(true);
         try {
             const data = await apiJson<{
                 messages: ChatMessage[];
                 members: ConversationMember[];
                 hasMore: boolean;
             }>(`/api/conversations/${conversation.id}/messages`);
-            setMessages(data.messages || []);
+            const received = data.messages || [];
+            const newest = received.at(-1)?.id || 0;
+            const hasNew = newest > latestId.current;
+            const list = messageListRef.current;
+            const atBottom = !list || list.scrollHeight - list.scrollTop - list.clientHeight < 100;
+            setMessages(prev => {
+                const merged = new Map(prev.map(message => [message.id, message]));
+                received.forEach(message => merged.set(message.id, message));
+                return [...merged.values()].sort((a, b) => a.id - b.id);
+            });
             setMembers(data.members || []);
-            setHasMore(Boolean(data.hasMore));
-            await apiJson(`/api/conversations/${conversation.id}/read`, { method: "POST" });
-            onRefreshConversations();
+            if (!background) setHasMore(Boolean(data.hasMore));
+            if (hasNew || !background) {
+                await apiJson(`/api/conversations/${conversation.id}/read`, {
+                    method: "POST",
+                    body: { lastMessageId: newest }
+                });
+                latestId.current = Math.max(latestId.current, newest);
+                onRefreshConversations();
+                if (!background || atBottom) window.setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "auto" }), 50);
+            }
         } catch (err) {
-            toast((err as Error).message || "Could not load messages.", "error");
+            if (!background) toast((err as Error).message || "Could not load messages.", "error");
         } finally {
-            setLoading(false);
-            window.setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "auto" }), 50);
+            refreshing.current = false;
+            if (!background) setLoading(false);
         }
     }, [conversation.id, onRefreshConversations, toast]);
 
     useEffect(() => {
         loadMessages();
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") void loadMessages(true);
+        }, 4000);
+        const refresh = () => {
+            if (document.visibilityState === "visible") void loadMessages(true);
+        };
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            window.clearInterval(timer);
+            document.removeEventListener("visibilitychange", refresh);
+        };
     }, [loadMessages]);
+
+    const loadOlder = async () => {
+        if (!messages.length || loadingOlder) return;
+        setLoadingOlder(true);
+        const list = messageListRef.current;
+        const previousHeight = list?.scrollHeight || 0;
+        try {
+            const data = await apiJson<{ messages: ChatMessage[]; hasMore: boolean }>(
+                `/api/conversations/${conversation.id}/messages?beforeId=${messages[0].id}`
+            );
+            setMessages(prev => {
+                const merged = new Map(prev.map(message => [message.id, message]));
+                data.messages.forEach(message => merged.set(message.id, message));
+                return [...merged.values()].sort((a, b) => a.id - b.id);
+            });
+            setHasMore(data.hasMore);
+            requestAnimationFrame(() => {
+                if (list) list.scrollTop += list.scrollHeight - previousHeight;
+            });
+        } catch (err) {
+            toast((err as Error).message || "Could not load older messages.", "error");
+        } finally {
+            setLoadingOlder(false);
+        }
+    };
 
     useEffect(() => {
         if (!membersOpen) return;
@@ -75,7 +133,7 @@ export function ChatWindow({
                 method: "POST",
                 body: { body: draft.trim() }
             });
-            setMessages(prev => [...prev, res.message]);
+            setMessages(prev => prev.some(message => message.id === res.message.id) ? prev : [...prev, res.message]);
             setDraft("");
             onRefreshConversations();
             window.setTimeout(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }), 30);
@@ -154,7 +212,7 @@ export function ChatWindow({
                 <div className="flex items-center gap-1 shrink-0">
                     <button
                         type="button"
-                        onClick={loadMessages}
+                        onClick={() => void loadMessages()}
                         aria-label="Refresh messages"
                         className="p-2 rounded-lg text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
                     >
@@ -182,7 +240,7 @@ export function ChatWindow({
             </div>
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+            <div ref={messageListRef} className="flex-1 overflow-y-auto p-4 space-y-3">
                 {loading ? (
                     <p className="text-xs text-[var(--ink-muted)] text-center py-8">Loading conversation…</p>
                 ) : messages.length === 0 ? (
@@ -192,7 +250,10 @@ export function ChatWindow({
                 ) : (
                     <>
                         {hasMore && (
-                            <p className="text-[11px] text-center text-[var(--ink-muted)]">Showing latest messages</p>
+                            <button type="button" disabled={loadingOlder} onClick={loadOlder}
+                                className="block mx-auto text-xs font-semibold text-[var(--ink-secondary)] hover:underline disabled:opacity-50">
+                                {loadingOlder ? "Loading…" : "Load older messages"}
+                            </button>
                         )}
                         {messages.map(m => {
                             const mine = m.sender_id === user.id;

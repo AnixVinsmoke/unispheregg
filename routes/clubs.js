@@ -7,6 +7,7 @@ module.exports = function attachClubRoutes(app, deps) {
         requireAdmin,
         normalizeTimestamp,
         safeUnlink,
+        persistUpload,
         UPLOADS_DIR,
         runSingleUpload,
         postUpload
@@ -377,7 +378,7 @@ module.exports = function attachClubRoutes(app, deps) {
             const mediaRows = db.prepare("SELECT image_url FROM club_posts WHERE club_id = ? AND image_url IS NOT NULL").all(clubId);
             db.prepare("DELETE FROM clubs WHERE id = ?").run(clubId);
             for (const m of mediaRows) {
-                if (m.image_url) safeUnlink(path.join(UPLOADS_DIR, path.basename(m.image_url)));
+                if (m.image_url) safeUnlink(path.join(UPLOADS_DIR, "posts", path.basename(m.image_url)));
             }
             return res.json({ success: true });
         } catch (error) {
@@ -828,7 +829,8 @@ module.exports = function attachClubRoutes(app, deps) {
                     return res.status(400).json({ success: false, message: "Caption cannot exceed 2000 characters." });
                 }
 
-                const imageUrl = req.file ? `/uploads/${req.file.filename}` : null;
+                const imageUrl = req.file ? `/uploads/posts/${req.file.filename}` : null;
+                persistUpload(req.file);
                 const result = db.prepare(`
                     INSERT INTO club_posts (club_id, author_id, content, image_url, visibility, pinned)
                     VALUES (?, ?, ?, ?, ?, 0)
@@ -905,7 +907,7 @@ module.exports = function attachClubRoutes(app, deps) {
             }
 
             db.prepare("DELETE FROM club_posts WHERE id = ?").run(postId);
-            if (post.image_url) safeUnlink(path.join(UPLOADS_DIR, path.basename(post.image_url)));
+            if (post.image_url) safeUnlink(path.join(UPLOADS_DIR, "posts", path.basename(post.image_url)));
             return res.json({ success: true });
         } catch (error) {
             console.error("Delete club post error:", error.message);
